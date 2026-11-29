@@ -353,15 +353,20 @@ function listProduct(product,book,rows) {
 
 function addBookProduct(book,product,trigger){
   if(listProduct(product,book,items().filter(row=>!row.done))) return;
+  const fromPanel=Boolean(trigger?.closest('#flyer-product-panel'));
   const keepFocus=trigger?.matches(':focus-visible');
   const {offer,price,quantity,unit}=product;
   const result=add(product.name,{store:book.store,quantity,unit,price:price??null,availableFrom:offer?.start??book.start,
     ...(offer?{offerId:offer.id,offerImage:offer.image,offerEdition:offer.edition}:{}),
     estimate:price!=null&&(!offer||Boolean(offer.priceUnverified||offer.condition))},{announce:false});
   if(!result) return;
+  if(fromPanel){
+    dialog.close();
+    main.querySelector('[data-action="book-products"]')?.focus({preventScroll:true});
+  }
   brochureUndo={...result,added:db.get('list',result.id)};
   toast(product.name+' auf der Einkaufsliste',true);
-  if(keepFocus){
+  if(keepFocus&&!fromPanel){
     main.querySelector('[data-book-view="'+trigger.dataset.bookView+'"][data-id="'+trigger.dataset.id+'"]')?.focus({preventScroll:true});
   }
 }
