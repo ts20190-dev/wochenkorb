@@ -39,6 +39,11 @@ jobs:
         env:
           RETAILER_PREVIOUS_URL: https://ts20190-dev.github.io/wochenkorb/retailer-offers.json
         run: node scripts/import-retailers.mjs
+      - name: Update original brochures
+        continue-on-error: true
+        env:
+          BROCHURES_PREVIOUS_URL: https://ts20190-dev.github.io/wochenkorb/brochures.json
+        run: node scripts/import-brochures.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

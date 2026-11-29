@@ -71,7 +71,7 @@ export function parseEdeka(html,source,marketId) {
 export function lidlLatest(html) {
   return html.match(/\/l\/prospekte\/(latest-leaflet-[0-9a-f-]{36})\//i)?.[1];
 }
-function lidlEndpoint(identifier) {
+export function lidlEndpoint(identifier) {
   const url=new URL('https://endpoints.leaflets.schwarz/v4/flyer');
   url.search=new URLSearchParams({flyer_identifier:identifier,region_id:lidlStore.regionId,region_code:lidlStore.regionId,store_id:lidlStore.storeId});
   return url;
@@ -86,7 +86,7 @@ export function parseLidl({flyer},region) {
     const name=clean(product.title??'');
     const image=offerImageURL('Lidl',product.image);
     if(!image) continue;
-    const row=record('Lidl',source.origin+source.pathname,{id:product.productId??id,name,price:number(product.price),region,start:flyer.offerStartDate,end:flyer.offerEndDate,...packageFrom(name)},{image,marketName:lidlStore.name,marketId:lidlStore.id,condition:'Prospektviewer · Filialpreis prüfen',priceUnverified:true});
+    const row=record('Lidl',source.origin+source.pathname,{id:product.productId??id,name,price:number(product.price),region,start:flyer.offerStartDate,end:flyer.offerEndDate,...packageFrom(name)},{image,sourceProductId:String(product.productId??id),marketName:lidlStore.name,marketId:lidlStore.id,condition:'Prospektviewer · Filialpreis prüfen',priceUnverified:true});
     if(row) rows.push(row);
   }
   return rows;

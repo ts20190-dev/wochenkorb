@@ -75,3 +75,7 @@ Supabase sendet den Bestätigungslink an die eingegebene E-Mail-Adresse. Bei Git
 ### Lidl und EDEKA
 
 Der Pages-Workflow veröffentlicht außerdem Angebote aus dem regionalen Lidl-Prospektviewer für die Filiale an der Von-Raumer-Straße und aus den öffentlichen Angebotsseiten der drei EDEKA-Märkte in Dinkelsbühl. Der Lidl-Import prüft die Filialregion Waldenburg. Er kann nur Produktkarten mit Preis und Einzelbild übernehmen. Anzeigen, die der Viewer nur als Prospektseite bereitstellt, fehlen. Die im Lidl-Viewer veröffentlichten Preise bleiben als Prüfpreise gekennzeichnet. Die App nutzt unbestätigte Filialpreise und App-exklusive Angebote nicht für den automatischen Lebensmittelpreisvergleich. Filialgebundene Angebote werden nach ihrer PLZ gefiltert und einer konkreten Filiale zugeordnet. Produktbilder kommen direkt von den offiziellen Bildservern der jeweiligen Händler.
+
+### Prospekte
+
+Der Pages-Workflow importiert die öffentlich verfügbaren Originalseiten aus den Prospektviewern. In Wochenkorb lässt sich zwischen Aldi, dem regionalen Lidl-Prospekt und den Edeka-Filialprospekten wechseln. Markierte Lidl-Produkte nutzen dieselbe Artikel-ID wie die Angebotsliste. Bei Aldi Süd kann die App einige erkannte Produktnamen einer Prospektseite zuordnen. Fehlt eine Produktmarkierung, lässt sich ein Artikel direkt auf der Seite eintippen. Dabei schlägt die App passende importierte Angebote des gewählten Händlers vor. Die Originalseiten werden vom Bildserver des Händlers geladen.
