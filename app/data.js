@@ -41,7 +41,9 @@ async function client() {
   if (!sdk) {
     const {createClient} = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
     sdk = createClient(config.url,config.key,{auth:{storageKey:'wk:auth'}});
-    sdk.auth.onAuthStateChange((_event,value)=>{
+    sdk.auth.onAuthStateChange((event,value)=>{
+      if(event==='PASSWORD_RECOVERY') recovery=true;
+      if(recovery&&value) setTimeout(notify,0);
       session=value;
       storage.setItem('wk:session',JSON.stringify(value ? {user:{id:value.user.id,email:value.user.email}} : null));
     });
@@ -109,17 +111,55 @@ async function flush() {
   } catch { status='Änderungen warten auf Synchronisierung'; }
   finally { saving=false; notify(); }
 }
+const authReturn = () => new URL('./', location.href).href;
+export function authMessage(error) {
+  const code=error?.code;
+  if(code==='invalid_credentials') return 'E-Mail oder Passwort stimmt nicht. Wenn du dich gerade registriert hast, bestätige zuerst die E-Mail.';
+  if(code==='email_not_confirmed') return 'Bitte bestätige zuerst deine E-Mail-Adresse.';
+  if(code==='over_email_send_rate_limit'||code==='over_request_rate_limit') return 'Bitte warte eine Minute, bevor du erneut eine E-Mail anforderst.';
+  if(code==='email_address_not_authorized') return 'Der E-Mail-Versand ist auf Projektmitglieder beschränkt. Für weitere Adressen muss ein Mailanbieter verbunden werden.';
+  if(code==='weak_password') return 'Bitte wähle ein stärkeres Passwort mit mindestens acht Zeichen.';
+  if(code==='otp_expired') return 'Der Link ist abgelaufen oder wurde bereits geöffnet. Fordere eine neue E-Mail an.';
+  if(error?.name==='AuthRetryableFetchError'||error instanceof TypeError) return 'Der Anmeldedienst ist gerade nicht erreichbar. Prüfe deine Internetverbindung.';
+  return error?.message||'Die Anmeldung konnte nicht abgeschlossen werden.';
+}
+let recovery = new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
+export const recovering = () => recovery;
+let authFeedback='';
+export function takeAuthFeedback() {
+  const message=authFeedback;
+  authFeedback='';
+  return message;
+}
 export async function login(email,password,register) {
   const db=await client();
-  const {data,error}=register ? await db.auth.signUp({email,password}) : await db.auth.signInWithPassword({email,password});
-  if(error) throw error;
+  const clean=email.trim().toLowerCase();
+  const {data,error}=register
+    ? await db.auth.signUp({email:clean,password,options:{emailRedirectTo:authReturn()}})
+    : await db.auth.signInWithPassword({email:clean,password});
+  if(error) throw Error(authMessage(error));
   session=data.session;
   if(session) await restore();
   return Boolean(session);
 }
+export async function emailAction(email,kind) {
+  const db=await client();
+  const clean=email.trim().toLowerCase();
+  const {error}=kind==='resend'
+    ? await db.auth.resend({type:'signup',email:clean,options:{emailRedirectTo:authReturn()}})
+    : await db.auth.resetPasswordForEmail(clean,{redirectTo:authReturn()});
+  if(error) throw Error(authMessage(error));
+}
+export async function finishRecovery(password) {
+  const db=await client();
+  const {error}=await db.auth.updateUser({password});
+  if(error) throw Error(authMessage(error));
+  recovery=false;
+}
 async function restore() {
   const db=await client();
-  const {data:{session:active}}=await db.auth.getSession();
+  const {data:{session:active},error:sessionError}=await db.auth.getSession();
+  if(sessionError) throw sessionError;
   session=active;
   if(!active) return switchTo('');
   const {data,error}=await db.from('members').select('household_id').eq('user_id',active.user.id).limit(1).maybeSingle();
@@ -166,7 +206,14 @@ export async function marketOffers() {
   } catch { return published; }
 }
 export function initialize() {
-  if(configOk && navigator.onLine) void restore().catch(()=>{status='Anmeldung derzeit nicht erreichbar';notify();});
+  if(configOk && navigator.onLine) {
+    const callback=new URLSearchParams(location.hash.slice(1));
+    if(callback.has('error_code')) {
+      authFeedback=authMessage({code:callback.get('error_code')});
+      history.replaceState(null,'',location.pathname+location.search+'#heute');
+    }
+    void restore().catch(()=>{status='Anmeldung derzeit nicht erreichbar';notify();});
+  }
   window.addEventListener('online',()=>{notify(); if(configOk) void restore().catch(()=>{});});
   window.addEventListener('offline',()=>notify());
   window.addEventListener('focus',()=>{if(family) void reload();});

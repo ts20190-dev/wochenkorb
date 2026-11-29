@@ -1,0 +1,15 @@
+PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
+PREFIX osmrel: <https://www.openstreetmap.org/relation/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+SELECT ?id ?brand ?name ?position ?postcode ?city ?street ?house WHERE {
+  VALUES ?brand { "ALDI Nord" "ALDI SÜD" "ALDI Süd" "Aldi Nord" "Aldi Süd" "Aldi" "ALDI" "Lidl" "LIDL" "EDEKA" "Edeka" "EDEKA Center" "E center" }
+  ?id osmkey:shop "supermarket"; osmkey:brand ?brand; geo:hasGeometry/geo:asWKT ?geometry .
+  BIND(geof:centroid(?geometry) AS ?position)
+  FILTER(geof:longitude(?position) >= 5.85 && geof:longitude(?position) <= 15.1 && geof:latitude(?position) >= 47.25 && geof:latitude(?position) <= 55.1)
+  OPTIONAL { ?id osmkey:name ?name }
+  OPTIONAL { ?id <https://www.openstreetmap.org/wiki/Key:addr:postcode> ?postcode }
+  OPTIONAL { ?id <https://www.openstreetmap.org/wiki/Key:addr:city> ?city }
+  OPTIONAL { ?id <https://www.openstreetmap.org/wiki/Key:addr:street> ?street }
+  OPTIONAL { ?id <https://www.openstreetmap.org/wiki/Key:addr:housenumber> ?house }
+}

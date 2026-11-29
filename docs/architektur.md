@@ -61,3 +61,13 @@ Der Planer bewertet zehn mitgelieferte Rezepte anhand von Kita-Mittagessen, Bewe
 ### Automatischer ALDI-Import
 
 Der Pages-Workflow liest einmal täglich öffentliche Produktdaten im HTML der Angebotsseiten von ALDI Nord und ALDI Süd. Er veröffentlicht die Preise, Packungsgrößen und Termine in `aldi.json`. Die Händler veröffentlichen dafür keine stabile API-Dokumentation. Wenn sich das Seitenformat ändert, behält der Import für betroffene Quellen den letzten noch gültigen Stand bei und meldet den Fehler im Workflow-Protokoll. Angebote der anderen Händler laufen weiterhin über die optionalen strukturierten Feeds. Die Wahl von Nord oder Süd in der App steuert, welche ALDI-Angebote für den eigenen Einkaufsvorschlag verwendet werden.
+
+### Filialdaten und Standort
+
+Die Datei `app/markets.json` enthält einen Ausschnitt öffentlicher Filialdaten für Aldi, Lidl und Edeka in Deutschland. Quelle ist [OpenStreetMap](https://www.openstreetmap.org/copyright), abgerufen über [QLever](https://qlever.dev/osm-planet). Die Datenbank ist unter [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) verfügbar. Zum Aktualisieren die Abfrage in `scripts/markets.sparql` beim QLever-Endpunkt `https://qlever.dev/api/osm-planet` als SPARQL JSON ausführen und die [Deutschlandgrenze von Geofabrik](https://download.geofabrik.de/europe/germany.geojson) abrufen. Anschließend `node scripts/prepare-markets.mjs results.json germany.geojson` ausführen. Die Daten können gegenüber den Händlern unvollständig oder veraltet sein.
+
+Der Standort wird erst auf Wunsch abgefragt. Die App berechnet Entfernungen lokal. Sie speichert die gewählte Filiale und überträgt bei Familienkonten deren öffentliche Filialdaten über Supabase. Die Geräteposition und die berechnete Distanz werden weder gespeichert noch übertragen. Ein Markt mit hinterlegter Aldi-Zuordnung aktiviert die passenden Angebote für Nord oder Süd. Produktbilder kommen bei angezeigten Aldi-Angeboten direkt von den Aldi-Bildservern.
+
+### Registrierung
+
+Supabase sendet den Bestätigungslink an die eingegebene E-Mail-Adresse. Bei GitHub Pages muss die Site URL einschließlich Repository-Unterpfad in Supabase Auth konfiguriert sein. Der eingebaute Supabase-Maildienst kann Empfänger auf Projektmitglieder beschränken. Für normale Familienregistrierungen mit beliebigen E-Mail-Adressen braucht das Projekt in diesem Fall einen eigenen SMTP-Anbieter. Die App zeigt diese Einschränkung und bekannte Fehler im Formular an.

@@ -48,6 +48,16 @@ function normalized(edition,source,raw,additions={}) {
   } catch { return null; }
 }
 
+export function imageURL(source) {
+  if(typeof source!=='string') return '';
+  try {
+    const url=new URL(source);
+    const allowed=['s7g10.scene7.com','prd.an-pcm.com','dm.emea.cms.aldi.cx'];
+    if(url.protocol!=='https:'||!allowed.includes(url.hostname)) return '';
+    if(url.hostname==='s7g10.scene7.com') url.searchParams.set('wid','240');
+    return url.href;
+  } catch { return ''; }
+}
 export function parseNord(html,source=nord) {
   const {apiData}=scriptJSON(html,'__NEXT_DATA__').props.pageProps;
   const responses=typeof apiData==='string'?JSON.parse(apiData):apiData;
@@ -59,7 +69,8 @@ export function parseNord(html,source=nord) {
       if(!price) return [];
       const start=price.validFromLocalDate ?? (Number.isFinite(price.validFrom)?day(new Date(price.validFrom*1000)):null);
       const end=price.validUntilLocalDate ?? (Number.isFinite(price.validUntil)?day(new Date(price.validUntil*1000)):null);
-      return normalized('Nord',source,{id:product.objectID,name:product.name,price:price.priceValue,start,end,...packSize(product.salesUnit||product.name)});
+      const image=imageURL(product.assets?.find(asset=>asset.type==='primary')?.url);
+      return normalized('Nord',source,{id:product.objectID,name:product.name,price:price.priceValue,start,end,...packSize(product.salesUnit||product.name)},{image});
     }).filter(Boolean);
   });
 }
@@ -92,7 +103,10 @@ export function parseSued(html,source=sued,now=day(new Date()),weekly=false) {
     const categories=read(product.categories)??[];
     if(!weekly&&!categories.some(index=>groceryCategory.test(read(read(index)?.name)??''))) continue;
     const end=range?.end??start;
-    const row=normalized('Süd',source,{id,name,price:amount/100,start,end,...packSize(read(product.sellingSize)??'',name)},{fromOnly:!range});
+    const asset=read(read(product.assets)?.[0]);
+    const url=read(asset?.url);
+    const image=imageURL(url?.replace('{width}','240').replace('{slug}',encodeURIComponent(read(product.urlSlugText)??name)));
+    const row=normalized('Süd',source,{id,name,price:amount/100,start,end,...packSize(read(product.sellingSize)??'',name)},{fromOnly:!range,image});
     if(row) results.push(row);
   }
   return results;

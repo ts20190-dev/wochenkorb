@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {packSize,parseNord,parseSued} from '../scripts/import-aldi.mjs';
+import {imageURL,packSize,parseNord,parseSued} from '../scripts/import-aldi.mjs';
 
 test('ALDI Nord importiert Originalpreise, Aktionsdaten und Packungsgrößen',()=>{
-  const item={objectID:'451',name:'Limo',salesUnit:'0,75-L-Flasche',promotionPrices:[{
+  const item={objectID:'451',name:'Limo',salesUnit:'0,75-L-Flasche',assets:[{type:'primary',url:'https://s7g10.scene7.com/is/image/aldinord/limo'}],promotionPrices:[{
     priceValue:.99,validFromLocalDate:'2026-12-03',validUntilLocalDate:'2026-12-09'
   }]};
   const apiData=JSON.stringify([['OFFER_GET',{res:{algoliaDataMap:{451:item,452:{...item,isRecall:true}}}}]]);
@@ -11,6 +11,8 @@ test('ALDI Nord importiert Originalpreise, Aktionsdaten und Packungsgrößen',()
   const [row,...rest]=parseNord(html);
   assert.equal(rest.length,0);
   assert.deepEqual([row.edition,row.name,row.price,row.unit,row.size,row.start,row.end],['Nord','Limo',.99,'ml',750,'2026-12-03','2026-12-09']);
+  assert.equal(row.image,'https://s7g10.scene7.com/is/image/aldinord/limo?wid=240');
+  assert.equal(imageURL('https://s7g10.scene7.com.example.com/img'),'');
   assert.deepEqual(packSize('12x100-g-Packung'),{size:1200,unit:'g'});
   assert.deepEqual(packSize('6er-Packung'),{size:6,unit:'Stk'});
 });
