@@ -28,37 +28,80 @@ const recipes = [
   ['couscous','Couscous mit Kichererbsen',15,'couscous',[tomato,ingredient('Couscous',250,'g',3,1.69,500),ingredient('Kichererbsen',425,'g',3,.99)],'Couscous quellen lassen und mit abgetropften Kichererbsen, Tomaten und Zitronensaft mischen.'],
   ['salat','Kartoffelsalat mit Erbsen',25,'kartoffel',[potato,yogurt,ingredient('TK-Erbsen',250,'g',4,1.79,450)],'Kartoffeln und Erbsen garen. Mit gewürztem Joghurt und etwas Essig mischen.'],
   ['lachs','Ofenlachs mit Kartoffeln',35,'fisch',[potato,carrot,ingredient('Lachs',500,'g',2,7.99)],'Kartoffeln und Karotten im Ofen rösten. Den Lachs zum Schluss mitgaren.'],
-  ['pesto','Nudeln mit Erbsenpesto',20,'nudeln',[pasta,ingredient('TK-Erbsen',250,'g',4,1.79,450),ingredient('Parmesan',100,'g',2,2.99,150)],'Nudeln kochen. Erbsen garen und mit Parmesan, Öl und etwas Kochwasser pürieren.']
+  ['pesto','Nudeln mit Erbsenpesto',20,'nudeln',[pasta,ingredient('TK-Erbsen',250,'g',4,1.79,450),ingredient('Parmesan',100,'g',2,2.99,150)],'Nudeln kochen. Erbsen garen und mit Parmesan, Öl und etwas Kochwasser pürieren.'],
+  ['taco','Hähnchen-Fajitas mit Paprika',30,'hähnchen',[ingredient('Hähnchenbrust',450,'g',2,5.49,500),ingredient('Paprika',350,'g',0,2.49,500),ingredient('Wraps',8,'Stk',3,1.99,8),yogurt],'Hähnchen und Paprika in Streifen schneiden. Das Fleisch in Öl mit Paprikapulver und etwas Kreuzkümmel durchbraten, Paprika 5 Minuten mitbraten. Wraps erwärmen, füllen und mit Joghurt servieren.'],
+  ['bolognese','Spaghetti Bolognese',40,'nudeln',[ingredient('Spaghetti',360,'g',3,1.19,500),ingredient('Rinderhackfleisch',400,'g',2,5.49,500),ingredient('Passierte Tomaten',500,'ml',3,1.19),ingredient('Zwiebeln',1,'Stk',0,.30),carrot],'Zwiebel und eine nach Geschmack abgemessene Menge Karotten fein würfeln und anschwitzen. Hackfleisch krümelig durchbraten, Tomaten zugeben und 20 Minuten köcheln. Spaghetti kochen und mit der Soße servieren.'],
+  ['gnocchi','Cremige Gnocchi mit Spinat',20,'gnocchi',[ingredient('Gnocchi',600,'g',2,1.99,600),ingredient('Blattspinat',250,'g',4,1.99,450),ingredient('Frischkäse',160,'g',2,1.49,200),ingredient('Gemüsebrühe',150,'ml',3,1.19,1000)],'Gnocchi in Öl goldbraun braten. Spinat mit etwas Brühe erhitzen. Frischkäse einrühren, mit Salz und Pfeffer abschmecken und die Gnocchi kurz in der Soße ziehen lassen.'],
+  ['curry','Mildes Kokos-Curry mit Kichererbsen',30,'curry',[ingredient('Kichererbsen',480,'g',3,.99,240),ingredient('Kokosmilch',400,'ml',3,1.79),ingredient('Paprika',250,'g',0,2.49,500),ingredient('Reis',260,'g',3,1.99,1000)],'Reis kochen. Paprikawürfel mit mildem Currypulver in Öl anbraten. Kichererbsen abspülen, mit Kokosmilch zugeben und 12 Minuten köcheln. Abschmecken und mit Reis servieren.'],
+  ['kartoffelgratin','Kartoffelgratin mit Brokkoli',50,'kartoffel',[potato,ingredient('Brokkoli',400,'g',0,2.49,500),ingredient('Schlagsahne',200,'ml',2,1.19),ingredient('Gouda',150,'g',2,2.49,200)],'Ofen auf 190 °C Ober-/Unterhitze vorheizen. Kartoffeln dünn schneiden und mit Brokkoliröschen in eine Form geben. Sahne mit 100 ml Wasser, Salz und Muskat mischen. Mit Gouda bestreuen und rund 40 Minuten backen, bis die Kartoffeln weich sind.'],
+  ['tacos-fisch','Knusprige Fisch-Tacos mit Krautsalat',25,'fisch',[ingredient('Fischstäbchen',450,'g',4,3.49),ingredient('Wraps',8,'Stk',3,1.99,8),ingredient('Weißkohl',350,'g',0,1.79,1000),yogurt,ingredient('Zitronen',1,'Stk',0,.60)],'Fischstäbchen nach Packungsangabe backen. Kohl fein hobeln, mit Salz kurz kneten und mit Joghurt und Zitrone mischen. Warme Wraps mit Krautsalat und Fischstäbchen füllen.'],
+  ['chili','Chili sin Carne mit Mais und Bohnen',30,'bohnen',[ingredient('Kidneybohnen',480,'g',3,.99,240),ingredient('Mais',285,'g',3,1.29),ingredient('Passierte Tomaten',500,'ml',3,1.19),ingredient('Paprika',300,'g',0,2.49,500),ingredient('Zwiebeln',1,'Stk',0,.30)],'Zwiebel und Paprika würfeln und in Öl anbraten. Bohnen und Mais abtropfen lassen. Mit Tomaten und mildem Paprikapulver zur Pfanne geben, 18 Minuten köcheln und abschmecken.'],
+  ['fladenpizza','Fladenbrotpizza mit Mozzarella',22,'pizza',[ingredient('Fladenbrot',2,'Stk',1,1.49),ingredient('Passierte Tomaten',200,'ml',3,1.19,500),ingredient('Mozzarella',250,'g',2,1.29,125),ingredient('Champignons',200,'g',0,1.99,250)],'Ofen auf 220 °C vorheizen. Fladenbrote längs halbieren und mit gewürzten Tomaten bestreichen. Mit Pilzscheiben und Mozzarella belegen. Rund 12 Minuten backen, bis der Käse bräunt.'],
+  ['bratlinge','Hafer-Karotten-Bratlinge mit Gurkendip',35,'bratlinge',[carrot,ingredient('Haferflocken',120,'g',3,1.19,500),ingredient('Eier',2,'Stk',2,2.49,10),ingredient('Gurke',1,'Stk',0,1.19),yogurt],'Karotten fein raspeln und mit Haferflocken, Eiern und Salz mischen. Zehn Minuten quellen lassen, kleine Bratlinge formen und in Öl beidseitig braten. Gurke raspeln und unter den Joghurt rühren.'],
+  ['huehnerfrikassee','Hühnerfrikassee mit Reis und Erbsen',35,'reis',[ingredient('Hähnchenbrust',450,'g',2,5.49,500),ingredient('Reis',250,'g',3,1.99,1000),ingredient('TK-Erbsen',200,'g',4,1.79,450),ingredient('Schlagsahne',200,'ml',2,1.19)],'Reis kochen. Hähnchen würfeln und in Öl vollständig durchbraten. Erbsen und Sahne zugeben und 8 Minuten köcheln lassen. Mit Zitronensaft, Salz und Pfeffer abschmecken und mit Reis servieren.'],
+  ['pfannkuchen','Herzhafte Pfannkuchen mit Pilzen',30,'pfannkuchen',[ingredient('Weizenmehl',250,'g',3,.99,1000),ingredient('Milch',450,'ml',2,1.19,1000),ingredient('Eier',3,'Stk',2,2.49,10),ingredient('Champignons',300,'g',0,1.99,250),ingredient('Frischkäse',150,'g',2,1.49,200)],'Mehl, Milch, Eier und etwas Salz glatt rühren und dünne Pfannkuchen ausbacken. Pilze kräftig anbraten, Frischkäse mit einem Schuss Wasser einrühren und die Pfannkuchen damit füllen.']
+
 ];
 export const recipeBook = Object.fromEntries(recipes.map(([id,name,minutes,group,ingredients,instructions]) => [id,{id,name,minutes,group,ingredients,instructions}]));
-export function planWeek({start, portions, effort, avoid = '', ratings = {}, pantry = [], daycare = {}, history = []}) {
+const recipeSearchKey=value=>normalize(String(value??'').normalize('NFD').replace(/\p{M}/gu,''));
+export function searchRecipes(catalog,query){
+  const terms=recipeSearchKey(query).split(' ').filter(Boolean);
+  return Object.values(catalog).filter(recipe=>{
+    const text=recipeSearchKey([recipe.name,recipe.group,...recipe.ingredients.map(item=>item.name)].join(' '));
+    return terms.every(term=>text.includes(term));
+  });
+}
+
+export function recipeIngredients(text){
+  const known=Object.values(recipeBook).flatMap(recipe=>recipe.ingredients);
+  return text.split(/\r?\n/).map(row=>row.trim()).filter(Boolean).map(row=>{
+    const match=row.match(/^(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|stk\.?|stücke|stück)\s+(.{1,100})$/iu);
+    const name=(match?.[3]??'').trim();
+    const label=(match?.[2]??'').toLowerCase();
+    const amount=Number(match?.[1]?.replace(',','.'))*(label==='kg'||label==='l'?1000:1);
+    if(!name||!(amount>0&&amount<=100000)) throw Error('Zutat bitte mit Menge und Einheit schreiben, etwa „250 g '+(name||'Nudeln')+'“.');
+    const unit=label==='kg'||label==='g'?'g':label==='ml'||label==='l'?'ml':'Stk';
+    const similar=known.find(item=>item.unit===unit&&sameIngredient(item.name,name));
+    return {name,quantity:amount,unit,dept:similar?.dept??'Sonstiges',pack:similar?.pack??amount,cost:similar?.cost??null};
+  });
+}
+
+export function planWeek({start, portions, effort, avoid = '', ratings = {}, pantry = [], daycare = {}, history = [], catalog=recipeBook, fixed=[]}) {
   const used = new Map();
   const avoided = avoid.split(',').map(normalize).filter(Boolean);
   const available = pantry.map(p => ({...p}));
   const result = [];
+  const reserved=new Map(fixed.map(meal=>[meal.day,meal]));
   let leftovers = null;
   for (let offset = 0; offset < 7; offset++) {
     const day = shift(start, offset);
     const lunch = normalize(daycare[day] ?? '');
+    const planned=reserved.get(day);
+    if(planned){
+      const group=catalog[planned.recipe]?.group;
+      if(group) used.set(group,(used.get(group)??0)+1);
+      leftovers=null;
+      continue;
+    }
     if (leftovers && !lunch.includes(leftovers.group)) {
       result.push({day, recipe: leftovers.id, portions, leftover: true});
       leftovers = null;
       continue;
     }
     leftovers = null;
-    const options = Object.values(recipeBook).filter(recipe => !avoided.some(word => normalize(recipe.name).includes(word) || recipe.ingredients.some(i => normalize(i.name).includes(word))));
+    const options = Object.values(catalog).filter(recipe => !avoided.some(word => normalize(recipe.name).includes(word) || recipe.ingredients.some(i => normalize(i.name).includes(word))));
     const score = recipe => {
-      const amount = recipe.ingredients.reduce((total, item) => total + Math.min(1, available.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= day)).reduce((n,p) => n + p.quantity * (p.expiry && daysBetween(day,p.expiry) <= 2 ? 1.7 : 1),0) / (item.quantity * portions/4)),0);
-      return amount * 2 + (ratings[recipe.id] ?? 0) * 2 - (used.get(recipe.group) ?? 0) * 5 - (lunch.includes(recipe.group) ? 8 : 0) - Math.max(0, recipe.minutes - effort) / 3 - history.filter(h => h.recipe === recipe.id && h.day < start && daysBetween(h.day,start) <= 10).length;
+      const amount = recipe.ingredients.reduce((total, item) => total + Math.min(1, available.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= day)).reduce((n,p) => n + p.quantity * (p.expiry && daysBetween(day,p.expiry) <= 2 ? 1.7 : 1),0) / (item.quantity * portions/(recipe.servings??4))),0);
+      return amount * 2 + (ratings[recipe.id] ?? 0) * 3 + (recipe.own?1.5:0) - (used.get(recipe.group) ?? 0) * 5 - (lunch.includes(recipe.group) ? 8 : 0) - Math.max(0, recipe.minutes - effort) / 3 - history.filter(h => h.recipe === recipe.id && h.day < start && daysBetween(h.day,start) <= 10).length;
     };
     const recipe = options.sort((a,b) => score(b)-score(a))[0];
     if (!recipe) break;
     used.set(recipe.group, (used.get(recipe.group) ?? 0) + 1);
     const nextLunch = normalize(daycare[shift(day,1)] ?? '');
-    const double = offset === 2 && !nextLunch.includes(recipe.group);
+    const double = offset === 2 && !reserved.has(shift(day,1)) && !nextLunch.includes(recipe.group);
     const servings = portions * (double ? 2 : 1);
     for (const item of recipe.ingredients) {
-      let needed = item.quantity * servings / 4;
+      let needed = item.quantity * servings / (recipe.servings??4);
       for (const p of available.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= day)).sort(byExpiry)) {
         const take = Math.min(p.quantity, needed);
         p.quantity -= take;
@@ -71,12 +114,14 @@ export function planWeek({start, portions, effort, avoid = '', ratings = {}, pan
   return result;
 }
 const byExpiry = (a,b) => (a.expiry || '9999').localeCompare(b.expiry || '9999');
-export function needsForPlan(plan, pantry) {
+export function needsForPlan(plan, pantry, catalog=recipeBook) {
   const stock = pantry.map(p => ({...p})).sort(byExpiry);
   const needs = new Map();
   for (const meal of plan.filter(m => !m.leftover).sort((a,b) => a.day.localeCompare(b.day))) {
-    for (const item of recipeBook[meal.recipe].ingredients) {
-      let amount = item.quantity * meal.portions / 4;
+    const recipe=catalog[meal.recipe];
+    if(!recipe) continue;
+    for (const item of recipe.ingredients) {
+      let amount = item.quantity * meal.portions / (recipe.servings??4);
       const key = normalize(item.name) + '|' + item.unit;
       for (const p of stock.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= meal.day))) {
         const take = Math.min(p.quantity, amount);
@@ -113,11 +158,11 @@ export function optimize(needs, offers, budget, maxStores, regularStore = 'Lidl'
       if (!choices.length) return null;
       return choices.map(o => {
         const packs = Math.ceil(item.quantity/o.size);
-        return {...item, store:o.store, quantity:packs*o.size, packs, price:Math.round(packs*o.price*100)/100, estimate:!o.id, ...(o.id?{offerId:o.id,offerName:o.name,offerEdition:o.edition}: {})};
-      }).sort((a,b)=>a.price-b.price || a.quantity-b.quantity)[0];
+        return {...item, store:o.store, quantity:packs*o.size, packs, price:o.price==null?null:Math.round(packs*o.price*100)/100, estimate:!o.id, ...(o.id?{offerId:o.id,offerName:o.name,offerEdition:o.edition}: {})};
+      }).sort((a,b)=>(a.price??Infinity)-(b.price??Infinity) || a.quantity-b.quantity)[0];
     });
     if (lines.includes(null)) return null;
-    const total = Math.round(lines.reduce((n,l)=>n+l.price,0)*100)/100;
+    const total = Math.round(lines.reduce((n,l)=>n+(l.price??0),0)*100)/100;
     return {lines,total,count:new Set(lines.map(l=>l.store)).size};
   }).filter(Boolean);
   return options.sort((a,b)=>Number(a.total>budget)-Number(b.total>budget)||a.count-b.count||a.total-b.total)[0] ?? {lines:[],total:0,count:0};

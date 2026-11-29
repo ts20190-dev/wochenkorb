@@ -68,3 +68,23 @@ test('Angebote mit passender Produktvariante verwenden, verarbeitete Zutaten aus
   const dried={...offer,name:'Getrocknete Tomaten'};
   assert.equal(optimize([tomato],[dried],2,1,'Aldi',start).lines[0].estimate,true);
 });
+
+test('Eigene Rezepte sind auffindbar und ihre Zutaten werden auf die gewählte Portionszahl skaliert',async()=>{
+  const {searchRecipes,recipeIngredients}=await import('../app/engine.js');
+  const ingredients=recipeIngredients('0,5 kg Grünkohl\n2 Stück Zwiebeln');
+  const recipe={id:'recipe:test',name:'Grünkohlpfanne',group:'grünkohl',servings:2,minutes:30,ingredients,own:true};
+  const catalog={...recipeBook,[recipe.id]:recipe};
+  assert.deepEqual(searchRecipes(catalog,'grunkohl zwiebel').map(item=>item.id),[recipe.id]);
+  const day={day:start,portions:3,recipe:recipe.id};
+  const needs=needsForPlan([day],[],catalog);
+  assert.equal(needs.find(item=>item.name==='Grünkohl').quantity,750);
+  assert.equal(optimize(needs,[],80,1,'Lidl',start).lines.find(item=>item.name==='Grünkohl').price,null);
+  assert.throws(()=>recipeIngredients('eine Handvoll Spinat'));
+});
+
+test('Wochenvorschläge lassen bereits geplante Tage frei und planen daneben keine zusätzlichen Reste ein',()=>{
+  const fixed=[{day:shift(start,3),recipe:'pasta',portions:4}];
+  const plan=planWeek({start,portions:4,effort:25,fixed});
+  assert.ok(!plan.some(meal=>meal.day===fixed[0].day));
+  assert.equal(plan.find(meal=>meal.day===shift(start,2)).portions,4);
+});

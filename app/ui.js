@@ -32,6 +32,8 @@ const tabs=[['heute','Heute','home'],['einkauf','Einkauf','basket'],['plan','Woc
 const defaults={budget:85,portions:4,effort:35,maxStores:2,store:'Lidl',region:'',avoid:'',vacation:''};
 const settings=()=>({...defaults,...db.get('settings','family')});
 const items=()=>db.all('list').sort((a,b)=>a.name.localeCompare(b.name,'de'));
+const recipes=()=>Object.assign({...e.recipeBook},Object.fromEntries(db.all('settings')
+  .filter(row=>row.id.startsWith('recipe:')&&Array.isArray(row.ingredients)).map(row=>[row.id,row])));
 const stock=()=>db.all('pantry');
 const meals=()=>db.all('plan').sort((a,b)=>a.day.localeCompare(b.day));
 const purchases=()=>db.all('purchase');
@@ -56,6 +58,21 @@ const options=(values,selected)=>values.map(v=>'<option '+(v===selected?'selecte
 let offers=[];
 const startParams=new URLSearchParams(location.hash.split('?')[1]??'');
 const requestedZip=startParams.get('plz')??'';
+const inviteStorageKey='wk:pending-invite';
+const inviteAuthCallback=new URLSearchParams(location.hash.slice(1)).has('access_token');
+const validInvite=code=>typeof code==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code);
+let pendingInvite=localStorage.getItem(inviteStorageKey)??'';
+function receiveInvite(){
+  const [page,params]=location.hash.split('?');
+  if(page!=='#einladung'||!params) return;
+  const code=new URLSearchParams(params).get('code');
+  pendingInvite=validInvite(code)?code:'';
+  if(pendingInvite) localStorage.setItem(inviteStorageKey,pendingInvite);
+  else localStorage.removeItem(inviteStorageKey);
+  history.replaceState(null,'',location.pathname+location.search+'#einladung');
+}
+receiveInvite();
+if(!location.hash&&validInvite(pendingInvite)) history.replaceState(null,'',location.pathname+location.search+'#einladung');
 let brochureMode=startParams.get('ansicht')==='prospekt';
 let brochures=[];
 let brochuresLoaded=false;
@@ -159,7 +176,7 @@ function home() {
   const upcoming=meals().find(m=>m.day>day);
   const expiring=stock().filter(p=>p.expiry && p.expiry<=e.shift(day,2));
   const prompt=restock()[0];
-  const mealRecipe=e.recipeBook[meal?.recipe];
+  const mealRecipe=recipes()[meal?.recipe];
   const heroTitle=vacation()?'Urlaubsmodus aktiv':mealRecipe?mealRecipe.name:upcoming?'Deine Woche ist geplant':'Was kochen wir diese Woche?';
   const heroText=vacation()?'Automatische Vorratsvorschläge pausieren bis '+date(settings().vacation,{day:'numeric',month:'short'})+'.':mealRecipe?(meal.leftover?'Heute gibt es Reste.':mealRecipe.minutes+' Minuten · '+meal.portions+' Portionen'):upcoming?'Der nächste Eintrag ist am '+date(upcoming.day)+'.':'Plane sieben Abendessen und übernimm die fehlenden Zutaten direkt auf deine Einkaufsliste.';
   return head('Heute','Dein gemeinsamer Einkaufs- und Essensplan.','',day)
@@ -172,7 +189,7 @@ function home() {
 function productSuggestions(query='') {
   const rows=items();
   const recent=[...purchases(),...rows].sort((a,b)=>(b.updated_at||'').localeCompare(a.updated_at||''));
-  const recipeProducts=Object.values(e.recipeBook).flatMap(recipe=>recipe.ingredients.map(item=>item.name));
+  const recipeProducts=Object.values(recipes()).flatMap(recipe=>recipe.ingredients.map(item=>item.name));
   const open=new Set(rows.filter(item=>!item.done&&item.store===storeForQuickAdd()).map(item=>e.normalize(item.name)));
   const names=new Map();
   for(const name of [...recent.map(item=>item.name),...commonProducts,...recipeProducts]){
@@ -212,14 +229,25 @@ function shoppingPage() {
 function planPage() {
   const monday=weekStart(viewWeek);
   const days=Array.from({length:7},(_,i)=>e.shift(monday,i));
-  const menu=daycare();
-  const byDay=Object.fromEntries(meals().map(m=>[m.day,m]));
-  return head('Wochenplan','Abendessen und Kita-Mittagessen im Blick.',action('Woche planen','plan-dialog','','primary'))
-    +'<div class="actions section">'+action('Vorherige Woche','week',e.shift(monday,-7))+action('Diese Woche','week',e.today())+action('Nächste Woche','week',nextWeek(monday))+action(icon('camera')+' Kita-Speiseplan','daycare',monday)+'</div>'
-    +section(date(monday,{day:'numeric',month:'short'})+' – '+date(days[6],{day:'numeric',month:'short'}),days.map(day=>{
-      const meal=byDay[day], recipe=e.recipeBook[meal?.recipe];
-      return '<div class="row line"><div class="grow"><small>'+date(day)+'</small><strong>'+(recipe?esc(recipe.name):'Kein Abendessen geplant')+'</strong>'+(recipe?'<small>'+(meal.leftover?'Reste essen':recipe.minutes+' Min. · '+meal.portions+' Portionen')+'</small>':'')+(menu[day]?'<small>Kita · '+esc(menu[day])+'</small>':'')+'</div>'+(recipe?action('Rezept','recipe',meal.id):'')+'</div>';
-    }).join(''),'calendar',days.some(d=>byDay[d])?action('Einkauf berechnen','optimize',monday):'');
+  const menu=daycare(), catalog=recipes();
+  const byDay=Object.fromEntries(meals().map(meal=>[meal.day,meal]));
+  const scheduled=days.filter(day=>byDay[day]?.recipe).length;
+  const range=date(monday,{day:'numeric',month:'short'})+' – '+date(days[6],{day:'numeric',month:'short'});
+  return head('Wochenplan',range,action('Rezepte öffnen','recipe-library','','primary'))
+    +'<div class="plan-toolbar">'+action('Vorherige Woche','week',e.shift(monday,-7))+action('Diese Woche','week',e.today())
+    +action('Nächste Woche','week',nextWeek(monday))+'</div>'
+    +'<div class="plan-tools">'+action(icon('spark')+' Woche planen','plan-dialog','','soft')
+    +action(icon('camera')+' Kita-Speiseplan','daycare',monday,'soft')
+    +(scheduled?action('Einkauf berechnen','optimize',monday,'soft'):'')+'</div>'
+    +'<div class="plan-days">'+days.map(day=>{
+      const meal=byDay[day], recipe=catalog[meal?.recipe];
+      return '<article class="card plan-day'+(day===e.today()?' is-today':'')+'"><div class="plan-day-main"><span class="plan-date">'
+        +date(day,{weekday:'long',day:'numeric',month:'short'})+(day===e.today()?' · Heute':'')+'</span><h2>'+(recipe?esc(recipe.name):'Abendessen offen')+'</h2>'
+        +(recipe?'<p class="muted">'+(meal.cooked?'Gekocht':meal.leftover?'Reste vom Vortag':recipe.minutes+' Min. · '+meal.portions+' Portionen')+'</p>':'')
+        +(menu[day]?'<p class="plan-kita">Kita · '+esc(menu[day])+'</p>':'')+'</div><div class="plan-day-actions">'
+        +(recipe?action('Rezept ansehen','recipe',meal.id):'')
+        +(!meal?.cooked?action(recipe?'Ändern':'Rezept auswählen','recipe-library',day,recipe?'':'soft'):'')+'</div></article>';
+    }).join('')+'</div>';
 }
 function pantryPage() {
   const rows=stock().sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
@@ -500,7 +528,7 @@ function offerLine(o) {
 }
 function render() {
   route=location.hash.slice(1).split('?')[0];
-  if(!tabs.some(t=>t[0]===route)) route='heute';
+  if(route!=='einladung'&&!tabs.some(t=>t[0]===route)) route='heute';
   const nav=tabs.map(([id,label,glyph])=>'<a href="#'+id+'" '+(route===id?'aria-current="page"':'')+'>'+icon(glyph)+'<span>'+label+'</span></a>').join('');
   $('side').innerHTML=nav; $('bottom').innerHTML=nav;
   $('connection').textContent=db.connection();
@@ -512,7 +540,7 @@ function render() {
   const oldLeft=oldSheet?.scrollLeft, oldTop=oldSheet?.scrollTop;
   const oldImages=new Map(Array.from(main.querySelectorAll('.brochure-slide img[data-page-image]'))
     .filter(image=>image.complete&&image.naturalWidth>0).map(image=>[image.dataset.pageImage,image]));
-  main.innerHTML=({heute:home,einkauf:shoppingPage,plan:planPage,vorrat:pantryPage,angebote:offersPage})[route]();
+  main.innerHTML=({heute:home,einkauf:shoppingPage,plan:planPage,vorrat:pantryPage,angebote:offersPage,einladung:invitationPage})[route]();
   for(const image of main.querySelectorAll('.brochure-slide img[data-page-image]')){
     const decoded=oldImages.get(image.dataset.pageImage);
     if(decoded){
@@ -561,12 +589,39 @@ function authForm(mode='login',email='') {
 function recoveryForm() {
   modal('Neues Passwort','<form id="new-password">'+field('Neues Passwort','password','','password','required minlength="8" autocomplete="new-password"')+button('Passwort speichern')+'<p id="auth-status" role="status"></p></form>');
 }
+function invitationPage(){
+  const member=db.familyId();
+  const ready=db.me();
+  const title=head('Familieneinladung','Gemeinsam einkaufen und planen');
+  let content;
+  if(!pendingInvite) content=empty('Dieser Einladungslink enthält keinen gültigen Code.');
+  else if(!db.configured) content=empty('Die Familienanmeldung ist für diese Installation nicht verfügbar.');
+  else if(member) content=empty('Du bist bereits in einer Familie. Der Einladungslink ist für ein Konto ohne Familie gedacht.');
+  else if(ready) content='<form id="accept-invite"><p>Nach dem Beitritt siehst du die Familienliste und den Wochenplan.</p>'
+    +button('Familie beitreten')+'<p id="invite-status" role="status"></p></form>';
+  else content='<p>Melde dich mit deinem eigenen Konto an oder erstelle eines, um die Einladung anzunehmen.</p>'
+    +'<div class="actions">'+action('Anmelden','auth-login','','primary')+action('Konto erstellen','auth-signup')+'</div>';
+  return title+'<section class="card stack">'+content+action('Zur Startseite','invite-dismiss','','linkbtn')+'</section>';
+}
+function shareInvite(code){
+  if(!validInvite(code)) throw Error('Die Einladung konnte nicht erstellt werden.');
+  const url=new URL('./',location.href);
+  url.hash='einladung?code='+code;
+  const message='Ich lade dich zu unserer Familie in Wochenkorb ein. Öffne den Link und melde dich mit deinem eigenen Konto an. Der Link ist einmalig und zwei Tage gültig.\n\n'+url.href;
+  const whatsapp='https://wa.me/?text='+encodeURIComponent(message);
+  const mail='mailto:?subject='+encodeURIComponent('Einladung zu Wochenkorb')+'&body='+encodeURIComponent(message);
+  modal('Einladung teilen','<div class="stack"><p>Der Link ist einmalig und zwei Tage gültig.</p>'
+    +'<div class="actions"><a class="share-link primary" href="'+esc(whatsapp)+'" target="_blank" rel="noopener noreferrer">WhatsApp öffnen</a>'
+    +'<a class="share-link" href="'+esc(mail)+'">E-Mail öffnen</a></div>'
+    +field('Einladungslink','invite-link',url.href,'url','readonly')
+    +'<div class="actions">'+action('Link kopieren','copy',url.href)+action('Code kopieren','copy',code)+'</div></div>');
+}
 function account() {
   const s=settings();
   const group = !db.configured ? '<p class="muted">Lokaler Modus.</p>'
     : !db.me() ? '<div class="actions">'+action('Anmelden','auth-login','','primary')+action('Konto erstellen','auth-signup')+'</div>'
     : db.familyId()?'<p>'+esc(db.me().email)+' · '+esc(db.connection())+'</p><div class="actions">'+action('Einladung erstellen','invite')+action('Abmelden','logout')+'</div>'
-    : '<form id="join">'+field('Familienname','name','','text','maxlength="100"')+field('Einladungscode','code')+button('Familie erstellen oder beitreten')+action('Abmelden','logout')+'</form>';
+    : '<form id="join">'+field('Familienname','name','','text','maxlength="100"')+field('Einladungscode','code',pendingInvite)+button('Familie erstellen oder beitreten')+action('Abmelden','logout')+'</form>';
   modal('Familie und Einstellungen','<div class="stack">'+group+action('Märkte und Region','markets')+'<form id="settings" class="section"><div class="formgrid">'
     +field('Wochenbudget (€)','budget',s.budget,'number','min="1" max="10000" step=".01" required')+field('Portionen','portions',s.portions,'number','min="1" max="24" step=".5" required')
     +field('Kochzeit (Min.)','effort',s.effort,'number','min="5" max="180" required')+field('Max. Märkte','maxStores',s.maxStores,'number','min="1" max="3" required')+'</div>'
@@ -619,16 +674,66 @@ function edit(kind,id) {
     +(kind==='list'?select('Markt','store',e.stores,row.store??storeForQuickAdd())+select('Abteilung','dept',e.departments,row.dept??'Sonstiges')+field('Gesamtpreis (€)','price',row.price,'number','min="0" max="100000" step=".01"'):field('Haltbar bis','expiry',row.expiry,'date'))
     +'<div class="actions">'+button('Speichern')+(id?action('Löschen','delete-'+kind,id):'')+'</div></form>');
 }
-function planDialog() {
-  const start=route==='plan'?weekStart(viewWeek):weekStart(e.today());
-  const suggested=start<e.today()?nextWeek():start;
-  modal('Woche planen','<form id="plan-form">'+field('Erster Tag','start',suggested,'date','min="'+e.today()+'" required')+field('Portionen pro Abend','portions',settings().portions,'number','min="1" max="24" step=".5" required')+button('Vorschlag erstellen')+'</form>');
+function planDialog(){
+  const current=weekStart(e.today());
+  const selected=route==='plan'?weekStart(viewWeek):current;
+  const start=selected<current?current:selected;
+  modal('Woche planen','<form id="plan-form"><p>Wochenkorb schlägt Gerichte aus der Rezeptsammlung vor. Deine Auswahl bleibt im Plan. Kita-Essen, Vorräte und Bewertungen fließen in den Vorschlag ein.</p>'
+    +field('Montag der Woche','start',start,'date','min="'+current+'" required')
+    +field('Portionen pro Abend','portions',settings().portions,'number','min="1" max="24" step=".5" required')
+    +button('Vorschläge für freie Tage')+'</form>');
 }
-function renderRecipe(id) {
-  const meal=db.get('plan',id);
-  const r=e.recipeBook[meal.recipe];
-  modal(esc(r.name),'<div class="stack">'+(meal.leftover?'<p>Das bereits gekochte Essen aufwärmen.</p>':'<div class="table">'+r.ingredients.map(i=>'<div class="row line"><span>'+esc(i.name)+'</span><strong>'+metric(i.quantity*meal.portions/4,i.unit)+'</strong></div>').join('')+'</div><p>'+esc(r.instructions)+'</p>')
-   +'<div class="actions">'+action('👍 Gefällt mir','rating-up',r.id,db.get('rating',voteId(r.id))?.value===1?'primary':'')+action('👎 Weniger davon','rating-down',r.id,db.get('rating',voteId(r.id))?.value===-1?'primary':'')+(!meal.leftover&&!meal.cooked?action('Gekocht · Vorrat abbuchen','cooked',id):'')+'</div></div>');
+
+function recipeSearchResults(query,day){
+  const matches=e.searchRecipes(recipes(),query).sort((a,b)=>Number(Boolean(b.own))-Number(Boolean(a.own))||a.name.localeCompare(b.name,'de'));
+  return (matches.length?matches.map(recipe=>'<div class="recipe-result"><div><h3>'+esc(recipe.name)+'</h3><small>'
+    +recipe.minutes+' Min. · '+(recipe.own?'Eigenes Rezept':'Wochenkorb')+'</small></div>'
+    +action('Ansehen','recipe-open',JSON.stringify([recipe.id,day]),'soft')+'</div>').join(''):empty('Keine passenden Rezepte in deiner Sammlung.'))
+    +(query.trim()?'<a class="linkbtn recipe-web" href="https://www.google.com/search?q='+encodeURIComponent(query.trim()+' Rezept')
+      +'" rel="noopener noreferrer" target="_blank">Im Web nach Rezepten suchen</a>':'');
+}
+
+function recipeLibrary(day=''){
+  modal('Rezepte','<div class="stack">'+(day?'<p class="muted">Für '+date(day)+'</p>':'')
+    +'<div class="actions">'+action('Eigenes Rezept hinzufügen','recipe-new',day,'primary')+'</div>'
+    +'<label>Rezept oder Zutat suchen<input id="recipe-search" type="search" placeholder="z. B. Hähnchen oder Brokkoli" data-day="'+esc(day)+'"></label>'
+    +'<div id="recipe-results" class="recipe-results">'+recipeSearchResults('',day)+'</div></div>');
+}
+
+function customRecipeForm(day){
+  modal('Eigenes Rezept hinzufügen','<form id="custom-recipe" data-day="'+esc(day)+'">'
+    +field('Rezeptname','name','','text','maxlength="100" required')
+    +'<div class="formgrid">'+field('Portionen im Rezept','servings',4,'number','min="1" max="24" step=".5" required')
+    +field('Kochzeit in Minuten','minutes',25,'number','min="1" max="480" required')+'</div>'
+    +'<label>Zutaten mit Menge und Einheit<textarea name="ingredients" maxlength="3600" required placeholder="250 g Nudeln&#10;400 ml passierte Tomaten&#10;2 Stück Zwiebeln"></textarea></label>'
+    +'<label>Zubereitung<textarea name="instructions" maxlength="4000" required></textarea></label>'
+    +field('Rezeptlink (optional)','source','','url','maxlength="900" placeholder="https://"')
+    +button('Rezept speichern')+'<p id="recipe-status" role="status"></p></form>');
+}
+
+function recipeReplaceHint(day){
+  const meal=db.get('plan',day), recipe=recipes()[meal?.recipe];
+  return recipe?esc(meal.cooked?'An diesem Tag ist das Gericht bereits als gekocht markiert.':'Ersetzt '+recipe.name+' an diesem Tag.'):'';
+}
+function renderRecipe(mealId,choice,day=''){
+  const meal=mealId?db.get('plan',mealId):null;
+  const recipe=recipes()[choice??meal?.recipe];
+  if(!recipe) return;
+  const amount=(meal?.portions??recipe.servings??4)/(recipe.servings??4);
+  const initialDay=day||[e.today(),weekStart(viewWeek)].sort().at(-1);
+  const source=recipe.source&&/^https?:\/\//i.test(recipe.source)?'<a href="'+esc(recipe.source)+'" target="_blank" rel="noopener noreferrer">Rezeptquelle öffnen</a>':'';
+  modal(esc(recipe.name),'<div class="stack"><p class="muted">'+recipe.minutes+' Min. · '+(recipe.own?'Eigenes Rezept':'Wochenkorb-Rezeptsammlung')+'</p>'
+   +(meal?.leftover?'<p>Das bereits gekochte Essen aufwärmen.</p>':'<div class="table">'+recipe.ingredients.map(item=>
+     '<div class="row line"><span>'+esc(item.name)+'</span><strong>'+metric(item.quantity*amount,item.unit)+'</strong></div>').join('')+'</div>'
+     +'<p class="detail">'+esc(recipe.instructions)+'</p>'+source)
+   +'<div class="actions">'+action('👍 Gefällt mir','rating-up',recipe.id,db.get('rating',voteId(recipe.id))?.value===1?'primary':'')
+   +action('👎 Weniger davon','rating-down',recipe.id,db.get('rating',voteId(recipe.id))?.value===-1?'primary':'')
+   +(meal&&!meal.leftover&&!meal.cooked?action('Gekocht · Vorrat abbuchen','cooked',mealId):'')+'</div>'
+   +(!meal?'<form id="recipe-assign" data-recipe="'+esc(recipe.id)+'"><div class="formgrid">'
+     +field('Tag','day',initialDay,'date','required')+field('Portionen','portions',settings().portions,'number','min="1" max="24" step=".5" required')
+     +'</div><p class="muted" id="recipe-replace">'+recipeReplaceHint(initialDay)+'</p>'
+     +button('In den Wochenplan')+'<p id="recipe-status" role="status"></p></form>'
+     +action('Zur Rezeptsammlung','recipe-library',day,'linkbtn'):'')+'</div>');
 }
 function capture(type,start) {
   const names={receipt:'Kassenzettel',daycare:'Kita-Speiseplan',barcode:'Barcode scannen'};
@@ -648,10 +753,10 @@ function optimize(start, through=e.shift(start,6)) {
   const s=settings();
   const booked=items().filter(i=>!i.planKey).reduce((n,i)=>n+(i.price??0),0);
   const plan=meals().filter(m=>m.day>=start&&m.day<=through&&!m.cooked);
-  const needs=e.withRecentPrices(e.needsForPlan(plan,stock()),purchases(),s.store);
+  const needs=e.withRecentPrices(e.needsForPlan(plan,stock(),recipes()),purchases(),s.store);
   const result=e.optimize(needs,planningOffers(),Math.max(0,s.budget-booked),s.maxStores,s.store,start>e.today()?start:e.today());
-  modal('Einkaufsvorschlag','<div class="stack"><p>'+result.count+' Märkte · ca. '+euro(result.total)+' für die Gerichte</p>'+(!selectedAldiEdition()&&offers.some(o=>o.edition)?'<p>Wähle <a href="#angebote" data-action="open-offers">ALDI Nord oder Süd</a>, damit passende Angebote in die Berechnung einfließen.</p>':'')+(booked+result.total>s.budget?'<p>Mit vorhandenen Artikeln liegt der geschätzte Einkauf über dem Wochenbudget.</p>':'')
-    +(result.lines.length?result.lines.map(l=>'<div class="row line"><div class="grow"><strong>'+esc(l.name)+'</strong><small>'+esc(l.store)+' · '+l.packs+' Packung(en), '+metric(l.quantity,l.unit)+(l.estimate?' · Schätzpreis':' · Angebot'+(l.offerEdition?' ALDI '+esc(l.offerEdition):'')+(l.offerName!==l.name?' · '+esc(l.offerName):''))+'</small></div><span>'+euro(l.price)+'</span></div>').join('')+action('Zur Einkaufsliste übernehmen','apply-opt','','primary'):empty('Für diese Tage fehlen keine Zutaten.'))+'</div>');
+  modal('Einkaufsvorschlag','<div class="stack"><p>'+result.count+' Märkte · ca. '+euro(result.total)+' für Artikel mit Preis</p>'+(!selectedAldiEdition()&&offers.some(o=>o.edition)?'<p>Wähle <a href="#angebote" data-action="open-offers">ALDI Nord oder Süd</a>, damit passende Angebote in die Berechnung einfließen.</p>':'')+(result.lines.some(line=>line.price==null)?'<p class="muted">Bei einigen Zutaten fehlt noch ein Preis.</p>':'')+(booked+result.total>s.budget?'<p>Mit vorhandenen Artikeln liegt der geschätzte Einkauf über dem Wochenbudget.</p>':'')
+    +(result.lines.length?result.lines.map(l=>'<div class="row line"><div class="grow"><strong>'+esc(l.name)+'</strong><small>'+esc(l.store)+' · '+l.packs+' Packung(en), '+metric(l.quantity,l.unit)+(l.price==null?'':l.estimate?' · Schätzpreis':' · Angebot'+(l.offerEdition?' ALDI '+esc(l.offerEdition):'')+(l.offerName!==l.name?' · '+esc(l.offerName):''))+'</small></div><span>'+(l.price==null?'Preis offen':euro(l.price))+'</span></div>').join('')+action('Zur Einkaufsliste übernehmen','apply-opt','','primary'):empty('Für diese Tage fehlen keine Zutaten.'))+'</div>');
   dialog.querySelector('[data-action="apply-opt"]')?.addEventListener('click',()=>{
     const planned=new Set(result.lines.map(l=>start+'|'+e.normalize(l.name)+'|'+l.unit));
     for(const item of items().filter(i=>i.planKey?.startsWith(start+'|')&&!i.done&&!planned.has(i.planKey))) db.remove('list',item.id);
@@ -670,7 +775,7 @@ function add(name,extra={},{announce=true}={}) {
   name=name.trim().slice(0,100);
   if(!name) return;
   const normalized=e.normalize(name);
-  const dept=Object.values(e.recipeBook).flatMap(r=>r.ingredients).find(i=>e.normalize(i.name)===normalized)?.dept
+  const dept=Object.values(recipes()).flatMap(r=>r.ingredients).find(i=>e.normalize(i.name)===normalized)?.dept
     ?? e.departments[groceryDepartments.findIndex(pattern=>pattern.test(normalized))];
   const row={name,quantity:1,unit:'Stk',store:storeForQuickAdd(),dept:dept??'Sonstiges',done:false,...extra};
   const matching=items().filter(item=>item.store===row.store&&item.unit===row.unit&&e.normalize(item.name)===normalized&&(!row.offerId||item.offerId===row.offerId));
@@ -789,8 +894,8 @@ document.addEventListener('click',async event=>{
     if(task==='save-plan'&&pendingPlan){
       const {start,plan}=pendingPlan;
       pendingPlan=null;
-      plan.forEach(meal=>{if(!db.get('plan',meal.day)?.cooked) db.put('plan',meal.day,meal);});
-      viewWeek=start;location.hash='plan';optimize(start);
+      plan.forEach(meal=>{if(!db.get('plan',meal.day)?.recipe) db.put('plan',meal.day,meal);});
+      viewWeek=start;location.hash='plan';dialog.close();render();toast('Vorschläge im Wochenplan gespeichert');
     }
     if(task==='edit-list') edit('list',id);
     if(task==='edit-stock') edit('pantry',id);
@@ -800,11 +905,19 @@ document.addEventListener('click',async event=>{
     if(task==='plan-dialog') planDialog();
     if(task==='week') {viewWeek=id;render();}
     if(task==='recipe') renderRecipe(id);
+    if(task==='recipe-library') recipeLibrary(id);
+    if(task==='recipe-new') customRecipeForm(id);
+    if(task==='recipe-open'){
+      const [recipe,day]=JSON.parse(id);
+      renderRecipe('',recipe,day);
+    }
     if(task.startsWith('rating-')) {db.put('rating',voteId(id),{recipe:id,value:task==='rating-up'?1:-1});dialog.close();toast('Bewertung gespeichert');}
     if(task==='cooked') {
       const meal=db.get('plan',id);
-      for(const item of e.recipeBook[meal.recipe].ingredients){
-        let need=item.quantity*meal.portions/4;
+      const recipe=recipes()[meal?.recipe];
+      if(!recipe||meal.cooked||meal.leftover) return;
+      for(const item of recipe.ingredients){
+        let need=item.quantity*meal.portions/(recipe.servings??4);
         const rows=stock().filter(p=>e.normalize(p.name)===e.normalize(item.name)&&p.unit===item.unit&&(!p.expiry||p.expiry>=e.today())).sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
         for(const p of rows){
           const amount=Math.min(p.quantity,need);
@@ -905,10 +1018,13 @@ document.addEventListener('click',async event=>{
       if($('book-item')) dialog.close();
     }
     if(task==='invite'){
-      const code=await db.invite();
-      modal('Familie einladen','<p>Dieser Code ist einmalig und zwei Tage gültig.</p>'+field('Einladungscode','code',code,'text','readonly')+action('Code kopieren','copy',code));
+      el.disabled=true;
+      try {shareInvite(await db.invite());} finally {el.disabled=false;}
     }
-    if(task==='copy'){await navigator.clipboard.writeText(id);toast('Code kopiert');}
+    if(task==='invite-dismiss'){
+      pendingInvite='';localStorage.removeItem(inviteStorageKey);location.hash='heute';
+    }
+    if(task==='copy'){await navigator.clipboard.writeText(id);toast(id.startsWith('http')?'Link kopiert':'Code kopiert');}
     if(task==='logout'){await db.logout();dialog.close();toast('Abgemeldet');}
   } catch(error){toast(error.message);}
 });
@@ -1015,6 +1131,10 @@ main.addEventListener('click',event=>{
   }
 },true);
 dialog.addEventListener('input',event=>{
+  if(event.target.id==='recipe-search'){
+    $('recipe-results').innerHTML=recipeSearchResults(event.target.value,event.target.dataset.day);
+    return;
+  }
   if(event.target.form?.id!=='book-item'||event.target.name!=='name') return;
   const name=e.normalize(event.target.value);
   const book=currentBrochure();
@@ -1024,6 +1144,10 @@ dialog.addEventListener('input',event=>{
   suggestions.innerHTML=matches.map(o=>action(esc(o.name)+' · '+euro(o.price),'offer-add',o.id)).join('');
 });
 dialog.addEventListener('change',async event=>{
+  if(event.target.form?.id==='recipe-assign'&&event.target.name==='day'){
+    $('recipe-replace').innerHTML=recipeReplaceHint(event.target.value);
+    return;
+  }
   if(event.target.id==='manual-edition'){
     chooseEdition(event.target.value);
     return;
@@ -1056,7 +1180,8 @@ dialog.addEventListener('submit',async event=>{
         $('auth-status').textContent='Falls ein Konto zu dieser Adresse gehört, erhältst du einen Link.';
       } else {
         const ready=await db.login(data.email,data.password,mode==='signup');
-        if(ready) account();
+        if(ready&&pendingInvite&&!db.familyId()){dialog.close();location.hash='einladung';render();}
+        else if(ready) account();
         else authForm('waiting',data.email);
       }
       return;
@@ -1074,7 +1199,8 @@ dialog.addEventListener('submit',async event=>{
     }
     if(form.id==='join'){
       if(!data.name.trim()&&!data.code.trim()) throw Error('Gib einen Familiennamen oder Einladungscode ein.');
-      await db.join(data.name.trim(),data.code.trim());account();return;
+      await db.join(data.name.trim(),data.code.trim());
+      pendingInvite='';localStorage.removeItem(inviteStorageKey);account();return;
     }
     if(form.id==='settings'){
       regionHint='';editionHint='';offerMarket='';
@@ -1094,17 +1220,43 @@ dialog.addEventListener('submit',async event=>{
       add(data.name,{store:form.dataset.store,quantity:Number(data.quantity),unit:data.unit,
         price:data.price===''?null:Number(data.price),availableFrom:form.dataset.start});
     }
+    if(form.id==='custom-recipe'){
+      const name=data.name.trim(), instructions=data.instructions.trim(), ingredients=e.recipeIngredients(data.ingredients);
+      const source=data.source.trim();
+      if(!name||!instructions||!ingredients.length) throw Error('Ergänze Namen, Zutaten und Zubereitung.');
+      if(source&&!/^https?:\/\//i.test(source)) throw Error('Der Rezeptlink muss mit https:// oder http:// beginnen.');
+      const id='recipe:'+db.uid();
+      db.put('settings',id,{name,instructions,ingredients,source,minutes:Number(data.minutes),servings:Number(data.servings),
+        group:e.normalize(name).split(' ')[0],own:true});
+      renderRecipe('',id,form.dataset.day);
+      toast('Rezept gespeichert');
+      return;
+    }
+    if(form.id==='recipe-assign'){
+      const recipe=form.dataset.recipe, existing=db.get('plan',data.day);
+      if(existing?.cooked) throw Error('Für diesen Tag ist das Gericht bereits als gekocht markiert.');
+      if(!recipes()[recipe]) throw Error('Dieses Rezept ist nicht mehr verfügbar.');
+      const tomorrow=e.shift(data.day,1);
+      const leftover=db.get('plan',tomorrow);
+      if(leftover?.leftover&&leftover.recipe===existing?.recipe){
+        if(!leftover.cooked) db.put('plan',tomorrow,{...leftover,leftover:false});
+      }
+      db.put('plan',data.day,{day:data.day,recipe,portions:Number(data.portions),leftover:false});
+      viewWeek=weekStart(data.day);location.hash='plan';toast('Rezept im Wochenplan gespeichert');
+    }
     if(form.id==='plan-form'){
-      const s=settings();
-      const plan=e.planWeek({start:data.start,portions:Number(data.portions),effort:s.effort,avoid:s.avoid,ratings:ratings(),pantry:stock(),daycare:daycare(),history:meals()});
-      if(!plan.length) throw Error('Kein passendes Rezept. Prüfe die ausgeschlossenen Zutaten.');
+      const s=settings(), catalog=recipes();
+      if(weekStart(data.start)!==data.start) throw Error('Wähle den Montag der gewünschten Woche.');
+      const dates=Array.from({length:7},(_,i)=>e.shift(data.start,i));
+      const byDay=new Map(meals().map(meal=>[meal.day,meal]));
+      const fixed=dates.map(day=>byDay.get(day)??(day<e.today()?{day}:null)).filter(Boolean);
+      const plan=e.planWeek({start:data.start,portions:Number(data.portions),effort:s.effort,avoid:s.avoid,
+        ratings:ratings(),pantry:stock(),daycare:daycare(),history:meals(),catalog,fixed});
       pendingPlan={start:data.start,plan};
-      const alreadyPlanned=plan.some(meal=>db.get('plan',meal.day)?.recipe);
-      modal('Vorschlag für deine Woche','<div class="stack">'+plan.map(meal=>{
-        const old=db.get('plan',meal.day);
-        const preview=old?.cooked?old:meal;
-        return '<div class="row line"><div><small>'+date(preview.day)+'</small><strong>'+esc(e.recipeBook[preview.recipe].name)+'</strong></div>'+(preview.cooked?'<small>Gekocht</small>':preview.leftover?'<small>Reste</small>':'')+'</div>';
-      }).join('')+action(alreadyPlanned?'Plan aktualisieren und Einkauf berechnen':'Plan übernehmen und Einkauf berechnen','save-plan','','primary')+'</div>');
+      modal('Vorschläge für freie Tage','<div class="stack">'+(plan.length?plan.map(meal=>
+        '<div class="row line"><div><small>'+date(meal.day)+'</small><strong>'+esc(catalog[meal.recipe].name)+'</strong></div>'
+        +(meal.leftover?'<small>Reste</small>':'')+'</div>').join('')
+        +action('Vorschläge übernehmen','save-plan','','primary'):empty('Für diese Woche sind keine passenden Vorschläge für freie Tage verfügbar.'))+'</div>');
       return;
     }
     if(form.id==='capture-form'){
@@ -1137,12 +1289,30 @@ dialog.addEventListener('submit',async event=>{
       toast('Kauf und Vorrat gespeichert');
     }
     dialog.close();render();
-  } catch(error){const feedback=$('auth-status');if(feedback) feedback.textContent=error.message;else toast(error.message);}
+  } catch(error){const feedback=$('auth-status')??$('recipe-status')??$('invite-status');if(feedback) feedback.textContent=error.message;else toast(error.message);}
   finally {if(submitter) submitter.disabled=false;}
 });
 $('logo').innerHTML=icon('basket');
-window.addEventListener('hashchange',()=>{document.activeElement?.blur();render();window.scrollTo(0,0);});
+window.addEventListener('hashchange',()=>{receiveInvite();document.activeElement?.blur();render();window.scrollTo(0,0);});
+main.addEventListener('submit',async event=>{
+  if(event.target.id!=='accept-invite') return;
+  event.preventDefault();
+  const submitter=event.submitter;
+  submitter.disabled=true;
+  try {
+    if(!validInvite(pendingInvite)) throw Error('Der Einladungslink ist ungültig.');
+    await db.join('',pendingInvite);
+    pendingInvite='';localStorage.removeItem(inviteStorageKey);location.hash='heute';
+    toast('Du bist der Familie beigetreten');
+  }catch(error){
+    const feedback=$('invite-status');
+    if(feedback) feedback.textContent=error.message;
+  }finally{submitter.disabled=false;}
+});
 db.subscribe(()=>{
+  if(inviteAuthCallback&&pendingInvite&&db.me()&&!db.familyId()&&!db.recovering()&&!location.hash){
+    history.replaceState(null,'',location.pathname+location.search+'#einladung');
+  }
   render();
   if(db.recovering()&&db.me()&&!$('new-password')) recoveryForm();
   const feedback=db.takeAuthFeedback();
