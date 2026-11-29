@@ -7,7 +7,7 @@ const visibleText=value=>normalize(value.replace(/\u00ad/g,''));
 const compact=value=>visibleText(value).replace(/ /g,'');
 const centre=line=>({x:(line.left+line.right)/2,y:(line.top+line.bottom)/2});
 
-export function readTsv(content){
+export function readTsv(content,{x=0,y=0,width:areaWidth=100,height:areaHeight=100}={}){
   const rows=content.trimEnd().split(/\r?\n/).slice(1).map(line=>line.split('\t'));
   const document=rows.find(row=>row[0]==='1');
   const width=Number(document?.[8]),height=Number(document?.[9]);
@@ -17,12 +17,20 @@ export function readTsv(content){
     if(row[0]!=='5'||row.length<12||!row[11].trim()) continue;
     const [left,top,w,h,conf]=row.slice(6,11).map(Number);
     if(![left,top,w,h,conf].every(Number.isFinite)) continue;
-    const word={left:left/width*100,right:(left+w)/width*100,top:top/height*100,bottom:(top+h)/height*100,
+    const word={left:x+left/width*areaWidth,right:x+(left+w)/width*areaWidth,
+      top:y+top/height*areaHeight,bottom:y+(top+h)/height*areaHeight,
       text:row.slice(11).join(' ').trim(),conf};
-    const key=row.slice(1,5).join('.');
+    const lineKey=row.slice(1,5).join('.');
+    const previous=words.at(-1);
+    let key=lineKey;
+    if(previous?.lineKey===lineKey){
+      key=previous.segment;
+      // Sparse text mode can put separate product columns in the same line.
+      if(word.left-previous.right>Math.max(1.5,3*(word.bottom-word.top))) key=lineKey+'.'+row[5];
+    }
     if(!buckets.has(key)) buckets.set(key,[]);
     buckets.get(key).push(word);
-    words.push(word);
+    words.push({...word,lineKey,segment:key});
   }
   const lines=[...buckets.values()].map(words=>({
     left:Math.min(...words.map(w=>w.left)),right:Math.max(...words.map(w=>w.right)),
@@ -72,8 +80,8 @@ function priceLabels(words,lines) {
   return prices;
 }
 
-export function selectRecognizedItems(tsv,offers=[]){
-  const {lines,words}=readTsv(tsv);
+export function selectRecognizedItems(tsv,offers=[],area){
+  const {lines,words}=readTsv(tsv,area);
   const catalog=productEntries(offers);
   const prices=priceLabels(words,lines);
   const labels=[];
