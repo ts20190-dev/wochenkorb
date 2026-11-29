@@ -25,3 +25,15 @@ test('a TSV line spanning two columns yields both product positions',()=>{
     {name:'Mandeln',x:75,y:22.5}
   ]);
 });
+
+test('Edeka OCR recovers unambiguous catalog prefixes and single-letter errors',()=>{
+  const options={matchStoreNames:true};
+  const offer={id:'1',marketId:'edeka/test',name:'Bernard Matthews Puten Steaks oder Nuggets'};
+  const prefix=tsv(100,200,'Bernard Matthews Puten Steaks');
+  assert.deepEqual(selectRecognizedItems(prefix,[offer]),[]);
+  assert.equal(selectRecognizedItems(prefix,[offer],undefined,options)[0]?.offerId,'1');
+  assert.deepEqual(selectRecognizedItems(prefix,[offer,{...offer,id:'2',name:'Bernard Matthews Puten Steaks mariniert'}],undefined,options),[]);
+  const wine={...offer,id:'3',name:'Castell Silvaner'};
+  assert.equal(selectRecognizedItems(tsv(100,200,'Castell Siivaner'),[wine],undefined,options)[0]?.offerId,'3');
+  assert.deepEqual(selectRecognizedItems(tsv(100,200,'Castell Silvaner 2'),[{...wine,name:'Castell Silvaner 1'}],undefined,options),[]);
+});

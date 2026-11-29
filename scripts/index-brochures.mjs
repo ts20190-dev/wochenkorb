@@ -5,18 +5,20 @@ import {selectRecognizedItems} from './prospect-ocr.mjs';
 
 const output=process.argv[2]??'dist/brochure-ocr.json';
 const source=process.env.BROCHURE_MANIFEST??'dist/brochures.json';
-const revision=3;
+const revision=4;
 const read=path=>readFile(path,'utf8').then(JSON.parse).catch(()=>null);
 const [books,aldi,other,seed]=await Promise.all([source,'dist/aldi.json','dist/retailer-offers.json',output].map(read));
 if(!Array.isArray(books)||!books.length) throw Error('Keine Prospekte für die Texterkennung');
 
 const baseline={}, cached={};
 function cache(data){
-  if(![1,2,revision].includes(data?.revision)||!data.pages) return;
+  if(![1,2,3,revision].includes(data?.revision)||!data.pages) return;
   Object.assign(baseline,data.pages);
-  if(data.revision!==revision) return;
   const pending=new Set(data.pending??[]);
-  for(const [key,items] of Object.entries(data.pages)) if(!pending.has(key)) cached[key]=items;
+  for(const [key,items] of Object.entries(data.pages)){
+    const unchanged=data.revision===3&&!key.startsWith('edeka:');
+    if((data.revision===revision||unchanged)&&!pending.has(key)) cached[key]=items;
+  }
 }
 cache(seed);
 if(process.env.BROCHURE_OCR_PREVIOUS_URL){
@@ -29,7 +31,7 @@ if(process.env.BROCHURE_OCR_PREVIOUS_URL){
 const index={}, pending=[];
 const jobs=books.flatMap(book=>{
   const offers=[...(aldi??[]),...(other??[])].filter(row=>matchesBrochure(row,book));
-  return book.pages.map(page=>({page,offers,key:brochureScanKey(book,page)}));
+  return book.pages.map(page=>({page,offers,key:brochureScanKey(book,page),matchStoreNames:book.store==='Edeka'}));
 });
 
 async function loadImage(image){
@@ -67,7 +69,7 @@ function runWithImage(command,args,bytes,timeout,encoding='buffer'){
   });
 }
 
-async function scanTiles(bytes,offers,merge,scan){
+async function scanTiles(bytes,recognize,scan){
   const dimensions=await runWithImage('identify',['-ping','-format','%w %h','-'],bytes,10000,'utf8');
   const [width,height]=dimensions.trim().split(/\s+/).map(Number);
   if(!(width>0&&height>0)||width*height>30000000) throw Error('Ungültige Seitenmaße');
@@ -81,7 +83,7 @@ async function scanTiles(bytes,offers,merge,scan){
           '-resize','1400x1400^','-colorspace','Gray','png:-'
         ],bytes,10000);
         const area={x:left/width*100,y:top/height*100,width:tileWidth/width*100,height:tileHeight/height*100};
-        merge(selectRecognizedItems(await ocr(crop,11),offers,area));
+        await recognize(crop,11,area);
       });
     }
   }
@@ -91,21 +93,24 @@ let cursor=0, failed=0, scanned=0, reused=0;
 const workers=Math.min(8,Math.max(1,Number(process.env.WK_OCR_WORKERS)||4));
 await Promise.all(Array.from({length:workers},async()=>{
   for(let i=cursor++;i<jobs.length;i=cursor++){
-    const {key,offers,page}=jobs[i];
+    const {key,offers,page,matchStoreNames}=jobs[i];
     if(Array.isArray(cached[key])){index[key]=cached[key];reused++;continue;}
     const prior=Array.isArray(baseline[key])?baseline[key]:null;
     let items=[];
     let incomplete=false;
-    const merge=found=>{items=mergeFlyerProducts(items,found);};
     const catalog=[...offers,...(page.products??[])];
+    async function recognize(image,mode,area){
+      const found=selectRecognizedItems(await ocr(image,mode),catalog,area,{matchStoreNames});
+      items=mergeFlyerProducts(items,found);
+    }
     async function scan(pass){
       try { await pass(); }
       catch { incomplete=true; }
     }
     try {
       const bytes=await imageBytes(page);
-      for(const mode of [11,3]) await scan(async()=>merge(selectRecognizedItems(await ocr(bytes,mode),catalog)));
-      await scan(()=>scanTiles(bytes,catalog,merge,scan));
+      for(const mode of [11,3]) await scan(()=>recognize(bytes,mode));
+      await scan(()=>scanTiles(bytes,recognize,scan));
     } catch {
       incomplete=true;
     }

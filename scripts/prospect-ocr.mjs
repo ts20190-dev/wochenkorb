@@ -80,7 +80,31 @@ function priceLabels(words,lines) {
   return prices;
 }
 
-export function selectRecognizedItems(tsv,offers=[],area){
+function oneLetterApart(a,b){
+  if(Math.abs(a.length-b.length)>1) return false;
+  if(a.length>b.length) return oneLetterApart(b,a);
+  let i=0;
+  while(i<a.length&&a[i]===b[i]) i++;
+  const edited=b[i];
+  return /\p{L}/u.test(edited??'')&&(a.length!==b.length||/\p{L}/u.test(a[i]??''))
+    &&a.slice(i+Number(a.length===b.length))===b.slice(i+1);
+}
+
+function matchStoreOffer(catalog,label,combined){
+  const matches=new Set();
+  for(const text of new Set([label,combined])){
+    const key=compact(text);
+    if(key.length<9) continue;
+    const canMatchPrefix=key.length>=12&&text.split(' ').filter(word=>word.length>=3).length>=2;
+    for(const item of catalog){
+      if(!item.preferred) continue;
+      if((canMatchPrefix&&item.label.startsWith(text+' '))||oneLetterApart(key,item.key)) matches.add(item);
+    }
+  }
+  if(matches.size===1) return [...matches][0];
+}
+
+export function selectRecognizedItems(tsv,offers=[],area,{matchStoreNames=false}={}){
   const {lines,words}=readTsv(tsv,area);
   const catalog=productEntries(offers);
   const prices=priceLabels(words,lines);
@@ -92,10 +116,11 @@ export function selectRecognizedItems(tsv,offers=[],area){
       &&Math.abs(other.left-line.left)<3).sort((a,b)=>a.top-b.top)[0];
     const label=visibleText(line.text);
     const combined=tail?visibleText(line.text+' '+tail.text):label;
-    const candidate=catalog.find(item=>{
+    const exact=catalog.find(item=>{
       if((' '+label+' ').includes(' '+item.label+' ')||(' '+combined+' ').includes(' '+item.label+' ')) return true;
       return item.key.length>=8 && (compact(label)===item.key||compact(combined)===item.key);
     });
+    const candidate=exact??(matchStoreNames&&line.conf>=60?matchStoreOffer(catalog,label,combined):null);
     if(!candidate) continue;
     if(tail&&label!==combined&&compact(label)!==candidate.key&&labels.some(other=>other.name===candidate.name&&Math.abs(other.x-centre(line).x)<12&&Math.abs(other.y-centre(line).y)<9)) continue;
     const location=centre(line);
