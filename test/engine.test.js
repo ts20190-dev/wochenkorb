@@ -78,7 +78,9 @@ test('Eigene Rezepte sind auffindbar und ihre Zutaten werden auf die gewählte P
   const day={day:start,portions:3,recipe:recipe.id};
   const needs=needsForPlan([day],[],catalog);
   assert.equal(needs.find(item=>item.name==='Grünkohl').quantity,750);
-  assert.equal(optimize(needs,[],80,1,'Lidl',start).lines.find(item=>item.name==='Grünkohl').price,null);
+  const shopping=optimize(needs,[],80,1,'Lidl',start).lines.find(item=>item.name==='Grünkohl');
+  assert.equal(shopping.price,null);
+  assert.equal(shopping.quantity,750);
   assert.throws(()=>recipeIngredients('eine Handvoll Spinat'));
 });
 

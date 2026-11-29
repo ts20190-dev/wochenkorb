@@ -62,7 +62,7 @@ export function recipeIngredients(text){
     if(!name||!(amount>0&&amount<=100000)) throw Error('Zutat bitte mit Menge und Einheit schreiben, etwa „250 g '+(name||'Nudeln')+'“.');
     const unit=label==='kg'||label==='g'?'g':label==='ml'||label==='l'?'ml':'Stk';
     const similar=known.find(item=>item.unit===unit&&sameIngredient(item.name,name));
-    return {name,quantity:amount,unit,dept:similar?.dept??'Sonstiges',pack:similar?.pack??amount,cost:similar?.cost??null};
+    return {name,quantity:amount,unit,dept:similar?.dept??'Sonstiges',pack:similar?.pack??null,cost:similar?.cost??null};
   });
 }
 
@@ -154,7 +154,7 @@ export function optimize(needs, offers, budget, maxStores, regularStore = 'Lidl'
   const options = masks.map(group => {
     const lines = needs.map(item => {
       const choices = available.filter(o => group.includes(o.store) && sameIngredient(item.name,o.name) && o.unit === item.unit && o.size > 0 && (!o.shelfDays || shift(now,o.shelfDays) >= (item.neededThrough ?? now)));
-      if (group.includes(regularStore)) choices.push({size:item.pack,price:item.cost,store:regularStore});
+      if (group.includes(regularStore)) choices.push({size:item.pack??item.quantity,price:item.cost,store:regularStore});
       if (!choices.length) return null;
       return choices.map(o => {
         const packs = Math.ceil(item.quantity/o.size);
@@ -216,6 +216,7 @@ export function withRecentPrices(needs,purchases,store,day=today()) {
   return needs.map(item=>{
     const latest=recent.find(p=>normalize(p.name)===normalize(item.name)&&p.unit===item.unit);
     if(!latest) return item;
-    return {...item,cost:latest.price/latest.quantity*item.pack};
+    const pack=item.pack??latest.quantity;
+    return {...item,pack,cost:latest.price/latest.quantity*pack};
   });
 }
