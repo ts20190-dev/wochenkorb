@@ -652,7 +652,12 @@ function account() {
     : !db.me() ? '<div class="actions">'+action('Anmelden','auth-login','','primary')+action('Konto erstellen','auth-signup')+'</div>'
     : db.familyId()?'<p>'+esc(db.me().email)+' · '+esc(db.connection())+'</p><div class="actions">'+action('Einladung erstellen','invite')+action('Abmelden','logout')+'</div>'
     : '<form id="join">'+field('Familienname','name','','text','maxlength="100"')+field('Einladungscode','code',pendingInvite)+button('Familie erstellen oder beitreten')+action('Abmelden','logout')+'</form>';
-  modal('Familie und Einstellungen','<div class="stack">'+group+action('Märkte und Region','markets')+'<form id="settings" class="section"><div class="formgrid">'
+  const themePreference=document.documentElement.dataset.themePreference??'system';
+  const appearance='<label>Darstellung<select id="theme-preference">'
+    +[['system','Systemeinstellung'],['light','Hell'],['dark','Dunkel']].map(([value,label])=>
+      '<option value="'+value+'"'+(value===themePreference?' selected':'')+'>'+label+'</option>'
+    ).join('')+'</select></label>';
+  modal('Familie und Einstellungen','<div class="stack">'+group+appearance+action('Märkte und Region','markets')+'<form id="settings" class="section"><div class="formgrid">'
     +field('Wochenbudget (€)','budget',s.budget,'number','min="1" max="10000" step=".01" required')+field('Portionen','portions',s.portions,'number','min="1" max="24" step=".5" required')
     +field('Kochzeit (Min.)','effort',s.effort,'number','min="5" max="180" required')+field('Max. Märkte','maxStores',s.maxStores,'number','min="1" max="3" required')+'</div>'
     +select('Stammmarkt','store',e.stores,s.store)+field('Region oder PLZ','region',s.region,'text','maxlength="60"')
