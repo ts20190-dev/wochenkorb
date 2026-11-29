@@ -1,0 +1,399 @@
+import * as db from './data.js';
+import * as e from './engine.js';
+import {recognize,barcodeFromImage,productName} from './capture.js';
+
+const $=id=>document.getElementById(id);
+const main=$('main');
+const dialog=$('dialog');
+const paths={
+  basket:'<path d="m4 10 2 9h12l2-9M3 10h18M8 10l4-6 4 6M10 13v3m4-3v3"/>',
+  home:'<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>',
+  box:'<path d="M3 8h18v12H3zM2 4h20v4H2zm8 8h4"/>',
+  tag:'<path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="7.5" cy="7.5" r="1"/>',
+  camera:'<path d="M4 7h4l2-3h4l2 3h4a1 1 0 0 1 1 1v11H3V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3"/>',
+  mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3"/>',
+  scan:'<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 8v8m4-8v8m4-8v8"/>',
+  check:'<path d="m5 12 4 4L19 6"/>',plus:'<path d="M12 5v14M5 12h14"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  spark:'<path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/>'
+};
+const icon=name=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>';
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tabs=[['heute','Heute','home'],['einkauf','Einkauf','basket'],['plan','Wochenplan','calendar'],['vorrat','Vorrat','box'],['angebote','Angebote','tag']];
+const defaults={budget:85,portions:4,effort:35,maxStores:2,store:'Lidl',region:'',avoid:'',vacation:''};
+const settings=()=>({...defaults,...db.get('settings','family')});
+const items=()=>db.all('list').sort((a,b)=>a.name.localeCompare(b.name,'de'));
+const stock=()=>db.all('pantry');
+const meals=()=>db.all('plan').sort((a,b)=>a.day.localeCompare(b.day));
+const purchases=()=>db.all('purchase');
+const ratings=()=>{
+  const totals={};
+  for(const row of db.all('rating')) {
+    const summary=totals[row.recipe]??{sum:0,count:0};
+    summary.sum+=row.value; summary.count++; totals[row.recipe]=summary;
+  }
+  return Object.fromEntries(Object.entries(totals).map(([id,v])=>[id,v.sum/v.count]));
+};
+const voteId=id=>id+'|'+(db.me()?.id??'local');
+const daycare=()=>Object.fromEntries(db.all('daycare').map(r=>[r.day,r.text]));
+const date=(day,opts={weekday:'long',day:'numeric',month:'long'})=>new Date(day+'T12:00:00').toLocaleDateString('de-DE',opts);
+const action=(label,name,id='',kind='')=>'<button type="button" class="'+kind+'" data-action="'+name+'" data-id="'+esc(id)+'">'+label+'</button>';
+const iconButton=(label,glyph,name,id='')=>'<button class="icon" aria-label="'+label+'" title="'+label+'" data-action="'+name+'" data-id="'+esc(id)+'">'+icon(glyph)+'</button>';
+const empty=text=>'<p class="empty">'+text+'</p>';
+const head=(title,subtitle='',extra='',day='')=>'<div class="pagehead"><div>'+ (day?'<div class="date">'+date(day)+'</div>':'')+'<h1>'+title+'</h1>'+(subtitle?'<p class="subtitle muted">'+subtitle+'</p>':'')+'</div>'+extra+'</div>';
+const section=(title,body,glyph='box',extra='')=>'<section class="card"><div class="cardhead"><div class="row"><span class="tileicon">'+icon(glyph)+'</span><h2>'+title+'</h2></div>'+extra+'</div>'+body+'</section>';
+const units=['Stk','g','ml'];
+const options=(values,selected)=>values.map(v=>'<option '+(v===selected?'selected':'')+'>'+esc(v)+'</option>').join('');
+let offers=[];
+let shopping=false;
+let offerStore='';
+let viewWeek=e.today();
+let toastTimer;
+let route='';
+const metric=(quantity,unit)=>new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(quantity)+' '+esc(unit);
+function toast(message) {
+  $('toast').textContent=message;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>$('toast').textContent='',4000);
+}
+const active=()=>e.activeOffers(offers).filter(o=>o.region==='bundesweit'||o.region===settings().region);
+function weekStart(day) {
+  const weekday=new Date(day+'T12:00:00').getDay();
+  return e.shift(day,-((weekday+6)%7));
+}
+function nextWeek(day=e.today()) {return e.shift(weekStart(day),7);}
+const vacation=()=>settings().vacation>=e.today();
+function restock() {
+  if(vacation()) return [];
+  return e.consumption(purchases(),stock()).filter(p=>p.probability>=(p.stock>0?.72:.55) && (db.get('question',e.normalize(p.name))?.until ?? '')<e.today());
+}
+function listLine(item,compact=false) {
+  return '<div class="line row '+(item.done?'done':'')+'"><button class="check" data-action="toggle" data-id="'+esc(item.id)+'" aria-pressed="'+Boolean(item.done)+'" aria-label="'+(item.done?'Wieder öffnen':'Abhaken')+'">'+(item.done?icon('check'):'')+'</button><div class="grow"><strong>'+esc(item.name)+'</strong><small>'+metric(item.quantity,item.unit)+(compact?' · '+esc(item.store):'')+(item.actor?' · '+esc(item.actor):'')+'</small></div>'+(item.price!=null?'<span class="price">'+(item.estimate?'ca. ':'')+euro(item.price)+'</span>':'')+(!compact&&!shopping?iconButton('Bearbeiten','box','edit-list',item.id):'')+'</div>';
+}
+const euro=e.euro;
+function quick() {
+  return '<form id="quick" class="quick"><input name="name" aria-label="Artikelname" placeholder="Artikel hinzufügen …" required maxlength="100"><button class="primary icon" aria-label="Hinzufügen">'+icon('plus')+'</button></form>';
+}
+function home() {
+  const day=e.today(), open=items().filter(i=>!i.done), meal=meals().find(m=>m.day===day);
+  const upcoming=meals().find(m=>m.day>day);
+  const expiring=stock().filter(p=>p.expiry && p.expiry<=e.shift(day,2));
+  const prompt=restock()[0];
+  const mealRecipe=e.recipeBook[meal?.recipe];
+  const heroTitle=vacation()?'Urlaubsmodus aktiv':mealRecipe?mealRecipe.name:upcoming?'Deine Woche ist geplant':'Was kochen wir diese Woche?';
+  const heroText=vacation()?'Automatische Vorratsvorschläge pausieren bis '+date(settings().vacation,{day:'numeric',month:'short'})+'.':mealRecipe?(meal.leftover?'Heute gibt es Reste.':mealRecipe.minutes+' Minuten · '+meal.portions+' Portionen'):upcoming?'Der nächste Eintrag ist am '+date(upcoming.day)+'.':'Plane sieben Abendessen und übernimm die fehlenden Zutaten direkt auf deine Einkaufsliste.';
+  return head('Heute','Dein gemeinsamer Einkaufs- und Essensplan.','',day)
+    +'<section class="hero"><div class="hero-content"><span class="tag">'+(mealRecipe?'Heute Abend':'Wochenplan')+'</span><h2>'+heroTitle+'</h2><p>'+heroText+'</p>'+action(mealRecipe?'Rezept ansehen':upcoming||vacation()?'Wochenplan öffnen':'Woche planen',mealRecipe?'recipe':upcoming||vacation()?'go-plan':'plan-dialog',meal?.id)+'</div></section>'
+    +'<div class="grid">'+section('Einkaufsliste',quick()+(open.length?open.slice(0,3).map(i=>listLine(i,true)).join(''):empty('Deine Liste ist leer.')),'basket','<a class="linkbtn" href="#einkauf">Liste öffnen</a>')
+    +section('Schnell erfassen','<div class="stack">'+action(icon('camera')+' Kassenzettel fotografieren','receipt','','soft')+action(icon('scan')+' Barcode scannen','barcode','','soft')+action(icon('mic')+' Artikel diktieren','voice','','soft')+'</div>','spark')
+    + (prompt?section('Noch da?', '<p>'+esc(prompt.name)+' ist wahrscheinlich bald aufgebraucht.</p><div class="actions section">'+action('Auf die Liste','restock-add',prompt.name,'primary')+action('Noch genug','restock-answer',prompt.name)+action('Menge einschätzen','restock-scale',prompt.name)+'</div>','box'):'')
+    + (expiring.length&&!vacation()?section('Bald verbrauchen',expiring.slice(0,4).map(p=>'<div class="line row"><strong>'+esc(p.name)+'</strong><small>'+date(p.expiry,{day:'numeric',month:'short'})+'</small></div>').join(''),'box','<a class="linkbtn" href="#vorrat">Vorrat öffnen</a>'):'')+'</div>';
+}
+function shoppingPage() {
+  const rows=items(), count=rows.filter(i=>i.done).length, sum=rows.filter(i=>!i.done).reduce((n,i)=>n+(i.price??0),0);
+  const spent=purchases().filter(p=>p.day>=weekStart(e.today())&&p.day<=e.today()).reduce((n,p)=>n+p.price,0);
+  const groups=[...new Set(rows.map(i=>i.store))];
+  return head(shopping?'Einkaufsmodus':'Einkaufsliste',rows.length?count+' von '+rows.length+' erledigt':'Deine Liste wird auf diesem Gerät gespeichert.',action(shopping?'Modus beenden':'Einkaufsmodus','shopping','','primary'))
+    +'<div class="'+(shopping?'shopping':'')+' stack">'+(!shopping?section('Artikel',quick()+'<div class="actions">'+action('Details hinzufügen','edit-list')+action('Diktieren','voice')+action('Barcode','barcode')+(count?action('Erledigte entfernen','clear-done'):'')+'</div>','basket'):'')
+    +((rows.length||spent)?'<div class="card"><div class="spread"><strong>Wochenbudget · '+euro(settings().budget)+'</strong><span>'+euro(spent)+' ausgegeben</span></div><div class="progress" aria-label="Budgetfortschritt"><div style="width:'+Math.min(100,(spent+sum)/settings().budget*100)+'%"></div></div><small>'+euro(sum)+' für offene Artikel mit Preis geplant.'+((spent+sum)>settings().budget?' Das Wochenbudget wäre damit überschritten.':'')+'</small></div>':'')
+    +groups.map(store=>section(esc(store),e.departments.map(dept=>{
+      const matches=rows.filter(i=>i.store===store&&i.dept===dept);
+      return matches.length?'<h3 class="section">'+esc(dept)+'</h3>'+matches.map(i=>listLine(i)).join(''):'';
+    }).join(''),'basket')).join('')+(rows.length?'':empty('Hier erscheinen deine Einkaufsartikel.'))+'</div>';
+}
+function planPage() {
+  const monday=weekStart(viewWeek);
+  const days=Array.from({length:7},(_,i)=>e.shift(monday,i));
+  const menu=daycare();
+  const byDay=Object.fromEntries(meals().map(m=>[m.day,m]));
+  return head('Wochenplan','Abendessen und Kita-Mittagessen im Blick.',action('Woche planen','plan-dialog','','primary'))
+    +'<div class="actions section">'+action('Vorherige Woche','week',e.shift(monday,-7))+action('Diese Woche','week',e.today())+action('Nächste Woche','week',nextWeek(monday))+action(icon('camera')+' Kita-Speiseplan','daycare',monday)+'</div>'
+    +section(date(monday,{day:'numeric',month:'short'})+' – '+date(days[6],{day:'numeric',month:'short'}),days.map(day=>{
+      const meal=byDay[day], recipe=e.recipeBook[meal?.recipe];
+      return '<div class="row line"><div class="grow"><small>'+date(day)+'</small><strong>'+(recipe?esc(recipe.name):'Kein Abendessen geplant')+'</strong>'+(recipe?'<small>'+(meal.leftover?'Reste essen':recipe.minutes+' Min. · '+meal.portions+' Portionen')+'</small>':'')+(menu[day]?'<small>Kita · '+esc(menu[day])+'</small>':'')+'</div>'+(recipe?action('Rezept','recipe',meal.id):'')+'</div>';
+    }).join(''),'calendar',days.some(d=>byDay[d])?action('Einkauf berechnen','optimize',monday):'');
+}
+function pantryPage() {
+  const rows=stock().sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
+  const learned=e.consumption(purchases(),rows);
+  return head('Vorrat','Bestände, Haltbarkeit und Kaufgewohnheiten.',action('Eintragen','edit-stock','','primary'))
+    +'<div class="actions section">'+action(icon('camera')+' Kassenzettel','receipt')+action('Preishistorie','history')+'</div><div class="stack">'
+    +section('Vorratsbestand',rows.length?rows.map(p=>'<div class="row line"><div class="grow"><strong>'+esc(p.name)+'</strong><small>'+metric(p.quantity,p.unit)+(p.expiry?' · Haltbar bis '+date(p.expiry,{day:'numeric',month:'short'}):'')+'</small></div>'+action('Bearbeiten','edit-stock',p.id)+'</div>').join(''):empty('Erfasse Bestände einzeln oder über einen Kassenzettel.'),'box')
+    +section('Geschätzter Verbrauch',learned.length?learned.slice(0,12).map(p=>'<div class="row line"><div class="grow"><strong>'+esc(p.name)+'</strong><small>Rechnerischer Rest '+metric(p.estimated,p.unit)+' · '+Math.round(p.probability*100)+' % wahrscheinlich aufgebraucht</small></div>'+action('Bestand angeben','restock-scale',p.name)+'</div>').join(''):empty('Sobald ein Artikel an zwei verschiedenen Tagen gekauft wurde, erscheint hier eine Schätzung.'),'spark')+'</div>';
+}
+function offersPage() {
+  const visible=active().filter(o=>!offerStore||o.store===offerStore);
+  const learned=new Set(e.consumption(purchases(),stock()).map(p=>e.normalize(p.name)));
+  const bulk=vacation()?[]:visible.filter(o=>learned.has(e.normalize(o.name))&&Number(o.shelfDays)>=14&&purchases().some(p=>e.normalize(p.name)===e.normalize(o.name)&&p.unit===o.unit&&p.quantity>0&&p.price/p.quantity>o.price/o.size));
+  return head('Angebote','Aldi, Lidl und Edeka · '+esc(settings().region||'bundesweit'),action('Region ändern','account'))
+    +'<div class="pillstrip section">'+['',...e.stores].map(s=>action(s||'Alle','offer-filter',s,offerStore===s?'primary':'soft')).join('')+'</div><div class="stack">'
+    +(bulk.length?section('Für den Vorrat',bulk.map(offerLine).join(''),'box'):'')
+    +section('Aktuelle Angebote',visible.length?visible.map(offerLine).join(''):empty('Für diese Auswahl sind aktuell keine Angebote aus eingerichteten Quellen verfügbar.'),'tag')+'</div>';
+}
+function offerLine(o) {
+  return '<div class="row line"><div class="grow"><strong>'+esc(o.name)+'</strong><small>'+esc(o.store)+' · '+metric(o.size,o.unit)+' · bis '+date(o.end,{day:'numeric',month:'short'})+'</small></div><span class="price">'+euro(Number(o.price))+'</span>'+iconButton('Zur Liste hinzufügen','plus','offer-add',o.id)+'</div>';
+}
+function render() {
+  route=location.hash.slice(1);
+  if(!tabs.some(t=>t[0]===route)) route='heute';
+  const nav=tabs.map(([id,label,glyph])=>'<a href="#'+id+'" '+(route===id?'aria-current="page"':'')+'>'+icon(glyph)+'<span>'+label+'</span></a>').join('');
+  $('side').innerHTML=nav; $('bottom').innerHTML=nav;
+  $('connection').textContent=db.connection();
+  $('account').innerHTML='<span class="avatar">'+esc((db.me()?.email?.[0]||'F').toUpperCase())+'</span><span>Familie</span>';
+  if(main.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return;
+  main.innerHTML=({heute:home,einkauf:shoppingPage,plan:planPage,vorrat:pantryPage,angebote:offersPage})[route]();
+}
+function modal(title,body) {
+  dialog.innerHTML='<div class="cardhead"><h2>'+title+'</h2>'+iconButton('Schließen','close','close')+'</div>'+body;
+  if(!dialog.open) dialog.showModal();
+}
+const field=(title,name,value='',type='text',attrs='')=>'<label>'+title+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>';
+const select=(title,name,values,value)=>'<label>'+title+'<select name="'+name+'">'+options(values,value)+'</select></label>';
+const button=label=>'<button class="primary">'+label+'</button>';
+const numeric='min="1" max="100000" step="any" required';
+function account() {
+  const s=settings();
+  const group = !db.configured ? '<p class="muted">Lokaler Modus. Supabase kann für gemeinsame Familienlisten eingerichtet werden.</p>'
+    : !db.me() ? '<form id="login">'+field('E-Mail','email','','email','required')+field('Passwort','password','','password','required minlength="8"')+'<div class="actions">'+button('Anmelden')+'<button name="register" value="1">Registrieren</button></div></form>'
+    : db.familyId()?'<p>'+esc(db.me().email)+' · '+esc(db.connection())+'</p><div class="actions">'+action('Einladung erstellen','invite')+action('Abmelden','logout')+'</div>'
+    : '<form id="join">'+field('Familienname','name','','text','maxlength="100"')+field('Einladungscode','code')+button('Familie erstellen oder beitreten')+action('Abmelden','logout')+'</form>';
+  modal('Familie und Einstellungen','<div class="stack">'+group+'<form id="settings" class="section"><div class="formgrid">'
+    +field('Wochenbudget (€)','budget',s.budget,'number','min="1" max="10000" step=".01" required')+field('Portionen','portions',s.portions,'number','min="1" max="24" step=".5" required')
+    +field('Kochzeit (Min.)','effort',s.effort,'number','min="5" max="180" required')+field('Max. Märkte','maxStores',s.maxStores,'number','min="1" max="3" required')+'</div>'
+    +select('Stammmarkt','store',e.stores,s.store)+field('Region oder PLZ','region',s.region,'text','maxlength="60"')
+    +field('Unerwünschte Zutaten (Komma)','avoid',s.avoid,'text','maxlength="250"')+field('Urlaub bis einschließlich','vacation',s.vacation,'date')+button('Speichern')+'</form></div>');
+}
+function edit(kind,id) {
+  const row=db.get(kind,id)??{};
+  modal(kind==='list'?'Einkaufsartikel':'Vorrat eintragen','<form id="edit" data-kind="'+kind+'" data-id="'+esc(id)+'">'
+    +field('Artikel','name',row.name,'text','required maxlength="100"')+'<div class="formgrid">'+field('Menge','quantity',row.quantity??1,'number',numeric)+select('Einheit','unit',units,row.unit??'Stk')+'</div>'
+    +(kind==='list'?select('Markt','store',e.stores,row.store??settings().store)+select('Abteilung','dept',e.departments,row.dept??'Sonstiges')+field('Gesamtpreis (€)','price',row.price,'number','min="0" max="100000" step=".01"'):field('Haltbar bis','expiry',row.expiry,'date'))
+    +'<div class="actions">'+button('Speichern')+(id?action('Löschen','delete-'+kind,id):'')+'</div></form>');
+}
+function planDialog() {
+  const start=route==='plan'?weekStart(viewWeek):weekStart(e.today());
+  modal('Woche planen','<form id="plan-form">'+field('Erster Tag','start',start<e.today()?e.today():start,'date','min="'+e.today()+'" required')+field('Portionen pro Abend','portions',settings().portions,'number','min="1" max="24" step=".5" required')+button('Vorschlag erstellen')+'</form>');
+}
+function renderRecipe(id) {
+  const meal=db.get('plan',id);
+  const r=e.recipeBook[meal.recipe];
+  modal(esc(r.name),'<div class="stack">'+(meal.leftover?'<p>Das bereits gekochte Essen aufwärmen.</p>':'<div class="table">'+r.ingredients.map(i=>'<div class="row line"><span>'+esc(i.name)+'</span><strong>'+metric(i.quantity*meal.portions/4,i.unit)+'</strong></div>').join('')+'</div><p>'+esc(r.instructions)+'</p>')
+   +'<div class="actions">'+action('👍 Gefällt mir','rating-up',r.id,db.get('rating',voteId(r.id))?.value===1?'primary':'')+action('👎 Weniger davon','rating-down',r.id,db.get('rating',voteId(r.id))?.value===-1?'primary':'')+(!meal.leftover&&!meal.cooked?action('Gekocht · Vorrat abbuchen','cooked',id):'')+'</div></div>');
+}
+function capture(type,start) {
+  const names={receipt:'Kassenzettel',daycare:'Kita-Speiseplan',barcode:'Barcode scannen'};
+  const description={receipt:'Eine Zeile pro Artikel, mit Preis am Ende. Beispiel: Milch 1,29',daycare:'Eine Zeile pro Tag, beginnend mit Montag. Leere Zeilen lassen einen Tag aus.',barcode:'Fotografiere den Strichcode oder gib die Nummer ein.'};
+  modal(names[type],'<div class="stack"><label>Foto aufnehmen oder auswählen<input id="capture-file" data-type="'+type+'" type="file" accept="image/*" capture="environment"></label><p id="capture-status" role="status" class="muted"></p><form id="capture-form" data-type="'+type+'">'
+    +(type==='daycare'?field('Montag der Kita-Woche','start',start||weekStart(e.today()),'date','required'):type==='receipt'?field('Kaufdatum','day',e.today(),'date','required max="'+e.today()+'"')+select('Markt','store',e.stores,settings().store):'')
+    +'<label>'+description[type]+(type==='barcode'?'<input id="capture-text" name="text" type="text" inputmode="numeric" pattern="[0-9]{8,14}" required>':'<textarea id="capture-text" name="text" required></textarea>')+'</label>'
+    +(type==='barcode'?button('Produkt suchen'):button(type==='receipt'?'Artikel prüfen':'Speiseplan übernehmen'))+'</form></div>');
+}
+function receiptReview(data) {
+  const rows=e.receiptLines(data.text);
+  if(!rows.length) throw Error('Keine Preiszeilen gefunden. Ergänze pro Zeile einen Artikel mit Preis.');
+  modal('Kassenzettel prüfen','<form id="receipt-review" data-day="'+esc(data.day)+'" data-store="'+esc(data.store)+'"><p>'+esc(data.store)+' · '+date(data.day)+'</p>'+rows.slice(0,150).map((row,i)=>'<div class="card stack"><label><span><input style="min-height:auto" type="checkbox" name="keep'+i+'" checked> Übernehmen</span></label>'
+   +field('Artikel','name'+i,row.name,'text','maxlength="100"')+'<div class="formgrid">'+field('Preis (€)','price'+i,row.price,'number','min="0" step=".01" required')+field('Menge','quantity'+i,1,'number',numeric)+select('Einheit','unit'+i,units,'Stk')+field('Haltbar bis','expiry'+i,'','date')+'</div></div>').join('')+button('Kauf und Vorrat speichern')+'</form>');
+}
+function optimize(start, through=e.shift(start,6)) {
+  const s=settings();
+  const booked=items().filter(i=>!i.planKey).reduce((n,i)=>n+(i.price??0),0);
+  const plan=meals().filter(m=>m.day>=start&&m.day<=through&&!m.cooked);
+  const needs=e.withRecentPrices(e.needsForPlan(plan,stock()),purchases(),s.store);
+  const result=e.optimize(needs,active(),Math.max(0,s.budget-booked),s.maxStores,s.store);
+  modal('Einkaufsvorschlag','<div class="stack"><p>'+result.count+' Märkte · ca. '+euro(result.total)+' für die Gerichte</p>'+(booked+result.total>s.budget?'<p>Mit vorhandenen Artikeln liegt der geschätzte Einkauf über dem Wochenbudget.</p>':'')
+    +(result.lines.length?result.lines.map(l=>'<div class="row line"><div class="grow"><strong>'+esc(l.name)+'</strong><small>'+esc(l.store)+' · '+l.packs+' Packung(en), '+metric(l.quantity,l.unit)+'</small></div><span>'+euro(l.price)+'</span></div>').join('')+action('Zur Einkaufsliste übernehmen','apply-opt','','primary'):empty('Für diese Tage fehlen keine Zutaten.'))+'</div>');
+  dialog.querySelector('[data-action="apply-opt"]')?.addEventListener('click',()=>{
+    const planned=new Set(result.lines.map(l=>start+'|'+e.normalize(l.name)+'|'+l.unit));
+    for(const item of items().filter(i=>i.planKey?.startsWith(start+'|')&&!i.done&&!planned.has(i.planKey))) db.remove('list',item.id);
+    for(const line of result.lines){
+      const planKey=start+'|'+e.normalize(line.name)+'|'+line.unit;
+      const existing=items().find(i=>i.planKey===planKey);
+      if(!existing?.done) db.put('list',existing?.id??planKey,{...line,planKey,done:false});
+    }
+    dialog.close(); location.hash='einkauf'; toast('Einkaufsliste aktualisiert');
+  });
+}
+function add(name,extra={}) {
+  name=name.trim().slice(0,100);
+  if(!name) return;
+  const dept=Object.values(e.recipeBook).flatMap(r=>r.ingredients).find(i=>e.normalize(i.name)===e.normalize(name))?.dept;
+  db.put('list',db.uid(),{name,quantity:1,unit:'Stk',store:settings().store,dept:dept??'Sonstiges',done:false,...extra});
+  toast(name+' hinzugefügt');
+}
+function voice() {
+  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  modal('Artikel diktieren','<form id="voice-form">'+field('Artikel','name','','text','maxlength="100" required')+'<p id="voice-status" class="muted">Du kannst auch die Diktierfunktion der iPhone-Tastatur verwenden.</p>'+button('Hinzufügen')+'</form>');
+  if(!Recognition) return;
+  const recognition=new Recognition();
+  recognition.lang='de-DE';
+  recognition.onresult=event=>{ const input=dialog.querySelector('#voice-form input'); if(input) input.value=event.results[0][0].transcript; };
+  recognition.onerror=()=>{const status=$('voice-status'); if(status) status.textContent='Spracheingabe gerade nicht verfügbar. Die Tastatur bleibt verfügbar.';};
+  dialog.addEventListener('close',()=>recognition.abort(),{once:true});
+  try {recognition.start();} catch { /* Keep keyboard dictation available. */ }
+}
+function restockReply(name,level) {
+  const ranges=[2,4,7,10,14];
+  db.put('question',e.normalize(name),{name,level,until:e.shift(e.today(),ranges[level-1])});
+}
+main.addEventListener('submit',event=>{
+  if(event.target.id!=='quick') return;
+  event.preventDefault();
+  const name=new FormData(event.target).get('name');
+  event.target.reset();
+  document.activeElement?.blur();
+  add(name);
+});
+document.addEventListener('click',async event=>{
+  const el=event.target.closest('[data-action]');
+  if(!el) return;
+  const {action:task,id}=el.dataset;
+  try {
+    if(task==='close') dialog.close();
+    if(task==='account') account();
+    if(task==='shopping'){shopping=!shopping;render();}
+    if(task==='toggle'){
+      const item=db.get('list',id);
+      db.put('list',id,{...item,done:!item.done});
+      main.querySelector('[data-action="toggle"][data-id="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+    }
+    if(task==='edit-list') edit('list',id);
+    if(task==='edit-stock') edit('pantry',id);
+    if(task==='delete-list'||task==='delete-pantry'){db.remove(task.slice(7),id);dialog.close();}
+    if(task==='clear-done') items().filter(i=>i.done).forEach(i=>db.remove('list',i.id));
+    if(task==='go-plan') {location.hash='plan';}
+    if(task==='plan-dialog') planDialog();
+    if(task==='week') {viewWeek=id;render();}
+    if(task==='recipe') renderRecipe(id);
+    if(task.startsWith('rating-')) {db.put('rating',voteId(id),{recipe:id,value:task==='rating-up'?1:-1});dialog.close();toast('Bewertung gespeichert');}
+    if(task==='cooked') {
+      const meal=db.get('plan',id);
+      for(const item of e.recipeBook[meal.recipe].ingredients){
+        let need=item.quantity*meal.portions/4;
+        const rows=stock().filter(p=>e.normalize(p.name)===e.normalize(item.name)&&p.unit===item.unit&&(!p.expiry||p.expiry>=e.today())).sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
+        for(const p of rows){
+          const amount=Math.min(p.quantity,need);
+          if(amount<=0) break;
+          if(p.quantity===amount) db.remove('pantry',p.id);
+          else db.put('pantry',p.id,{name:p.name,unit:p.unit,quantity:p.quantity-amount,expiry:p.expiry});
+          need-=amount;
+        }
+      }
+      db.put('plan',id,{...meal,cooked:true});dialog.close();toast('Vorrat aktualisiert');
+    }
+    if(task==='optimize') optimize(id);
+    if(['receipt','daycare','barcode'].includes(task)) capture(task,id);
+    if(task==='voice') voice();
+    if(task==='history'){
+      const values=purchases().sort((a,b)=>b.day.localeCompare(a.day));
+      modal('Preishistorie',values.length?values.slice(0,100).map(p=>'<div class="row line"><div class="grow"><strong>'+esc(p.name)+'</strong><small>'+date(p.day)+' · '+esc(p.store)+' · '+metric(p.quantity,p.unit)+' · '+esc(p.actor)+'</small></div><strong>'+euro(p.price)+'</strong></div>').join(''):empty('Speichere einen Kassenzettel, um Preise zu vergleichen.'));
+    }
+    if(task==='restock-add'){add(id);restockReply(id,1);}
+    if(task==='restock-answer'){restockReply(id,4);toast('Rückmeldung gespeichert');}
+    if(task==='restock-scale') modal('Wie viel ist noch da?','<p>'+esc(id)+'</p><div class="actions section">'+['Leer','Fast leer','Halb voll','Noch genug','Voll'].map((v,i)=>action(v,'scale-save',JSON.stringify([id,i+1]))).join('')+'</div>');
+    if(task==='scale-save'){
+      const [name,level]=JSON.parse(id);
+      restockReply(name,level);
+      if(level===1){
+        for(const row of stock().filter(p=>e.normalize(p.name)===e.normalize(name))) db.remove('pantry',row.id);
+        add(name);
+      }
+      dialog.close();toast('Bestandseinschätzung gespeichert');
+    }
+    if(task==='offer-filter'){offerStore=id;render();}
+    if(task==='offer-add'){const o=active().find(o=>o.id===id);if(o)add(o.name,{store:o.store,quantity:Number(o.size),unit:o.unit,price:Number(o.price)});}
+    if(task==='invite'){
+      const code=await db.invite();
+      modal('Familie einladen','<p>Dieser Code ist einmalig und zwei Tage gültig.</p>'+field('Einladungscode','code',code,'text','readonly')+action('Code kopieren','copy',code));
+    }
+    if(task==='copy'){await navigator.clipboard.writeText(id);toast('Code kopiert');}
+    if(task==='logout'){await db.logout();dialog.close();toast('Abgemeldet');}
+  } catch(error){toast(error.message);}
+});
+$('account').addEventListener('click',account);
+dialog.addEventListener('change',async event=>{
+  const input=event.target;
+  if(input.id!=='capture-file'||!input.files?.[0]) return;
+  const target=$('capture-text'),status=$('capture-status'),type=input.dataset.type;
+  status.textContent='Foto wird ausgewertet …';
+  try {
+    const result = type==='barcode' ? await barcodeFromImage(input.files[0]) : await recognize(input.files[0],n=>status.textContent='Texterkennung · '+n+' %');
+    target.value = type==='daycare' ? e.daycareLines(result).join('\n') : result;
+    status.textContent='Bitte prüfe das Ergebnis.';
+  } catch {status.textContent='Das Foto konnte nicht gelesen werden. Du kannst den Inhalt eintippen.';}
+});
+dialog.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form=event.target, data=Object.fromEntries(new FormData(form,event.submitter));
+  const submitter=event.submitter;
+  if(submitter) submitter.disabled=true;
+  try {
+    if(form.id==='login'){
+      const ready=await db.login(data.email,data.password,Boolean(data.register));
+      if(ready) account(); else toast('Bitte bestätige deine E-Mail-Adresse.');
+      return;
+    }
+    if(form.id==='join'){
+      if(!data.name.trim()&&!data.code.trim()) throw Error('Gib einen Familiennamen oder Einladungscode ein.');
+      await db.join(data.name.trim(),data.code.trim());account();return;
+    }
+    if(form.id==='settings'){
+      for(const key of ['budget','portions','effort','maxStores']) data[key]=Number(data[key]);
+      db.put('settings','family',{...data,region:data.region.trim()});toast('Einstellungen gespeichert');
+    }
+    if(form.id==='edit'){
+      const {kind,id}=form.dataset;
+      if(!data.name.trim()) throw Error('Bitte gib einen Artikelnamen ein.');
+      const row={...db.get(kind,id),...data,name:data.name.trim(),quantity:Number(data.quantity)};
+      if(kind==='list'){row.price=data.price===''?null:Number(data.price);row.estimate=false;}
+      db.put(kind,id||db.uid(),row);
+    }
+    if(form.id==='voice-form') add(data.name);
+    if(form.id==='plan-form'){
+      const s=settings();
+      const plan=e.planWeek({start:data.start,portions:Number(data.portions),effort:s.effort,avoid:s.avoid,ratings:ratings(),pantry:stock(),daycare:daycare(),history:meals()});
+      if(!plan.length) throw Error('Kein passendes Rezept. Prüfe die ausgeschlossenen Zutaten.');
+      plan.forEach(meal=>{if(!db.get('plan',meal.day)?.cooked) db.put('plan',meal.day,meal);});
+      viewWeek=data.start;location.hash='plan';optimize(data.start);return;
+    }
+    if(form.id==='capture-form'){
+      const type=form.dataset.type;
+      if(type==='receipt'){receiptReview(data);return;}
+      if(type==='daycare'){
+        if(weekStart(data.start)!==data.start) throw Error('Bitte wähle den Montag der Kita-Woche.');
+        e.daycareLines(data.text).forEach((text,i)=>{
+          const day=e.shift(data.start,i);
+          if(text.trim()) db.put('daycare',day,{day,text:text.trim().slice(0,500)});
+          else if(db.get('daycare',day)) db.remove('daycare',day);
+        });
+        viewWeek=data.start;location.hash='plan';toast('Kita-Speiseplan gespeichert');
+      }
+      if(type==='barcode'){
+        let name='';
+        try {name=await productName(data.text);} catch { /* Allow manual naming. */ }
+        modal('Barcode '+esc(data.text),'<form id="barcode-add">'+field('Produktname','name',name,'text','maxlength="100" required')+button('Auf die Liste')+'</form>');
+        return;
+      }
+    }
+    if(form.id==='barcode-add') add(data.name);
+    if(form.id==='receipt-review'){
+      for(let i=0;Object.hasOwn(data,'name'+i);i++){
+        if(!data['keep'+i]||!data['name'+i].trim()) continue;
+        const row={name:data['name'+i].trim(),price:Number(data['price'+i]),quantity:Number(data['quantity'+i]),unit:data['unit'+i],day:form.dataset.day,store:form.dataset.store,expiry:data['expiry'+i]};
+        const id=db.uid();
+        db.put('purchase',id,row);db.put('pantry',id,{name:row.name,quantity:row.quantity,unit:row.unit,expiry:row.expiry});
+      }
+      toast('Kauf und Vorrat gespeichert');
+    }
+    dialog.close();render();
+  } catch(error){toast(error.message);}
+  finally {if(submitter) submitter.disabled=false;}
+});
+$('logo').innerHTML=icon('basket');
+window.addEventListener('hashchange',()=>{document.activeElement?.blur();render();window.scrollTo(0,0);});
+db.subscribe(render);
+db.initialize();
+render();
+async function loadOffers(){offers=await db.marketOffers();render();}
+void loadOffers();
+window.addEventListener('online',loadOffers);
+if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});

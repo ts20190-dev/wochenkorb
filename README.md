@@ -1,0 +1,39 @@
+# Wochenkorb
+
+Deutschsprachige iPhone-PWA für den Familieneinkauf. Sie startet ohne Konto im lokalen Modus. Für gemeinsame Listen werden GitHub Pages und Supabase eingerichtet.
+
+## Lokal starten
+
+Voraussetzungen sind Node.js 22 oder neuer und Python 3. Im Projektordner ausführen:
+
+```sh
+npm test
+npm start
+```
+
+Im Browser `http://localhost:8000` öffnen. `npm run build` erzeugt die statische Ausgabe in `dist/`. Der lokale Start verwendet die Anwendungsdateien in `app/` und benötigt keine Paketinstallation.
+
+## Verwenden
+
+1. Unter **Familie** Budget, Portionen, Stammmarkt, Region und Vorlieben einstellen.
+2. Unter **Wochenplan** optional den Kita-Plan fotografieren und den erkannten Text prüfen. **Woche planen** erstellt Abendessen für sieben aufeinanderfolgende Tage. Den Einkaufsvorschlag prüfen und übernehmen.
+3. Unter **Einkauf** Artikel ergänzen. Der **Einkaufsmodus** gruppiert sie nach Markt und Abteilung und speichert Häkchen auch offline.
+4. Einen **Kassenzettel fotografieren**, Preiszeilen prüfen und Mengen beziehungsweise Haltbarkeit ergänzen. Die App übernimmt bestätigte Zeilen in Preishistorie und Vorrat. Bei einem Rezept bucht **Gekocht** passende Vorräte ab.
+5. Nach wiederholten Käufen erscheinen auf **Heute** bei Bedarf kurze Rückfragen. Rezepte lassen sich mit Daumen hoch oder runter bewerten.
+6. Auf dem iPhone die veröffentlichte HTTPS-Adresse in Safari öffnen, **Teilen**, **Zum Home-Bildschirm** und **Hinzufügen** wählen. Die App einmal online mit der gewünschten Liste öffnen, bevor sie offline gebraucht wird.
+
+## Kostenlos veröffentlichen
+
+1. In Supabase ein Projekt erstellen. Im SQL Editor den Inhalt von [schema.sql](supabase/schema.sql) einmal ausführen. Unter **Authentication → URL Configuration** die spätere GitHub-Pages-Adresse mit vollständigem Unterpfad als Site URL und erlaubte Weiterleitungsadresse eintragen. E-Mail-Bestätigung und Zustellung für die Familie in Supabase prüfen. Bei Bedarf einen eigenen SMTP-Anbieter konfigurieren.
+2. Die Projektdateien in ein öffentliches GitHub-Repository mit Branch `main` übernehmen. Unter **Settings → Pages → Build and deployment** die Quelle **GitHub Actions** wählen.
+3. Unter **Settings → Secrets and variables → Actions → Variables** `SUPABASE_URL` und `SUPABASE_PUBLIC_KEY` setzen. Als öffentlicher Schlüssel ist der Publishable Key oder der ältere anon-Key zulässig. Änderungen an Variablen erfordern einen erneuten Lauf des Workflows **GitHub Pages**.
+4. Nach erfolgreichem Workflow die ausgegebene HTTPS-Adresse öffnen. Jedes Familienmitglied registriert ein eigenes Konto. Eine Person legt die Familie an und gibt dann für jedes weitere Mitglied einen neuen Einladungscode aus. Bereits im lokalen Modus erfasste Einträge liegen weiterhin auf dem Gerät und werden beim Beitritt nicht automatisch übertragen.
+5. Optional strukturierte Angebotsfeeds wie in der [Architektur](docs/architektur.md) anschließen und **Angebote aktualisieren** einmal manuell starten. Der tägliche Lauf ist bereits definiert.
+
+Der Betrieb ist für die kostenlosen Kontingente der Dienste ausgelegt. Quoten, Verfügbarkeit von E-Mail-Zustellung und Konditionen der Angebotsquelle hängen vom jeweiligen Anbieter ab.
+
+## Dokumentation
+
+- [Anforderungen](docs/anforderungen.md)
+- [Architektur, Datenmodell, Angebotsformat und Datenschutz](docs/architektur.md)
+- [Entwicklungsphasen und Prüfanleitung](docs/phasen.md)

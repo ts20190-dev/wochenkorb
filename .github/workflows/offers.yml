@@ -1,0 +1,29 @@
+name: Angebote aktualisieren
+on:
+  schedule:
+    - cron: '31 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: offers
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/import-offers.mjs
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ALDI_FEED_URL: ${{ secrets.ALDI_FEED_URL }}
+          LIDL_FEED_URL: ${{ secrets.LIDL_FEED_URL }}
+          EDEKA_FEED_URL: ${{ secrets.EDEKA_FEED_URL }}
+          ALDI_FEED_TOKEN: ${{ secrets.ALDI_FEED_TOKEN }}
+          LIDL_FEED_TOKEN: ${{ secrets.LIDL_FEED_TOKEN }}
+          EDEKA_FEED_TOKEN: ${{ secrets.EDEKA_FEED_TOKEN }}

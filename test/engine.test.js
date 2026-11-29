@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {activeOffers, consumption, daycareLines, needsForPlan, optimize, planWeek, receiptLines, recipeBook, shift, withRecentPrices} from '../app/engine.js';
+import {normalizeOffer} from '../scripts/import-offers.mjs';
+
+const start='2026-02-02';
+const dates={start,end:shift(start,6),region:'bundesweit',shelfDays:20};
+const item={name:'Reis',unit:'g',quantity:1200,pack:1000,cost:3,neededThrough:shift(start,5)};
+const deal={...dates,id:'deal',store:'Aldi',name:'Reis',unit:'g',size:600,price:2};
+
+test('Sieben Tage planen, Menge für Reste verdoppeln und unerwünschte Zutaten meiden',()=>{
+  const plan=planWeek({start,portions:3,effort:25,avoid:'Lachs',daycare:{[start]:'Nudeln mit Soße'}});
+  assert.equal(plan.length,7);
+  assert.ok(plan.every(p=>p.recipe!=='lachs'));
+  assert.notEqual(recipeBook[plan[0].recipe].group,'nudeln');
+  assert.equal(plan[2].portions,6);
+  assert.equal(plan[3].recipe,plan[2].recipe);
+  assert.equal(plan[3].leftover,true);
+  assert.ok(new Set(plan.map(p=>p.recipe)).size>=5);
+});
+test('Vorrat nur einmal und nur bis zum Haltbarkeitsdatum berücksichtigen',()=>{
+  const plan=[{day:start,recipe:'pasta',portions:4},{day:shift(start,1),recipe:'pasta',portions:4},{day:shift(start,2),recipe:'pasta',portions:4,leftover:true}];
+  const noodles=needsForPlan(plan,[{name:'Nudeln',unit:'g',quantity:500,expiry:start}]).find(item=>item.name==='Nudeln');
+  assert.equal(noodles.quantity,300);
+});
+test('Packungen, Budget, Haltbarkeit und Marktlimit einhalten',()=>{
+  assert.equal(optimize([item],[deal],5,1,'Lidl',start).lines[0].packs,2);
+  assert.equal(optimize([item],[deal],5,1,'Lidl',start).total,4);
+  assert.equal(optimize([item],[{...deal,shelfDays:2}],5,1,'Lidl',start).lines[0].store,'Lidl');
+  const other={...item,name:'Mehl',quantity:1000};
+  assert.equal(optimize([item,other],[deal],7,2,'Lidl',start).count,2);
+  assert.equal(optimize([item,other],[deal],10,2,'Lidl',start).count,1);
+  assert.equal(activeOffers([deal],shift(start,7)).length,0);
+});
+test('Kaufintervalle brauchen zwei Tage und erhöhen die Leerwahrscheinlichkeit mit der Zeit',()=>{
+  const purchase={name:'Milch',quantity:1000,unit:'ml',day:start};
+  const rows=[purchase,{...purchase,day:shift(start,7)}];
+  assert.equal(consumption([purchase,purchase],[],start).length,0);
+  const near=consumption(rows,[],shift(start,8))[0];
+  const late=consumption(rows,[],shift(start,16))[0];
+  assert.ok(late.probability>near.probability);
+  assert.ok(late.estimated<near.estimated);
+});
+test('OCR-Text für Beleg und Kita strukturieren',()=>{
+  assert.deepEqual(receiptLines('Milch 1,29 A\nSumme 1,29\nKarotten 2.39'),[{name:'Milch',price:1.29},{name:'Karotten',price:2.39}]);
+  assert.deepEqual(daycareLines('Speisekarte\nMontag: Nudeln\nmit Soße\nMittwoch Kartoffeln'),['Nudeln mit Soße','','Kartoffeln','','']);
+});
+test('Import ist reproduzierbar, validiert Daten und entfernt URL-Geheimnisse',()=>{
+  const row=normalizeOffer('Aldi',deal,'https://example.org/feed?key=secret');
+  assert.equal(row.source,'https://example.org');
+  assert.equal(row.id,normalizeOffer('Aldi',{...deal,price:3},'https://example.org/feed').id);
+  assert.throws(()=>normalizeOffer('Aldi',{...deal,start:'2026-02-30'},'https://example.org'));
+});
+
+test('Jüngste passende Kaufpreise verbessern die Schätzung im Stammmarkt',()=>{
+  const history=[{name:'Reis',quantity:500,unit:'g',price:1.25,store:'Lidl',day:start}];
+  assert.equal(withRecentPrices([item],history,'Lidl',start)[0].cost,2.5);
+  assert.equal(withRecentPrices([item],history,'Aldi',start)[0].cost,item.cost);
+});
