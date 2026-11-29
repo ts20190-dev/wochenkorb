@@ -90,3 +90,32 @@ test('Wochenvorschläge lassen bereits geplante Tage frei und planen daneben kei
   assert.ok(!plan.some(meal=>meal.day===fixed[0].day));
   assert.equal(plan.find(meal=>meal.day===shift(start,2)).portions,4);
 });
+
+test('Importierte Mengen, Haushaltsmaße und Gewürze bleiben nutzbar',async()=>{
+  const {recipeIngredients}=await import('../app/engine.js');
+  const list=recipeIngredients('400 g Rinderhackfleisch\n2 Ei(er)\n1 m.-große Zwiebel(n)\n½ Bund Petersilie\n1 TL, gehäuft Kreuzkümmel\netwas Oregano',{imported:true});
+  assert.deepEqual(list.map(item=>[item.name,item.quantity]),[
+    ['Rinderhackfleisch',400],['Eier',2],['Zwiebeln',1],['Petersilie',.5],
+    ['1 TL, gehäuft Kreuzkümmel',0],['etwas Oregano',0]
+  ]);
+  assert.equal(list[3].measure,'Bund');
+  const custom={...recipeBook['pasta'],id:'recipe:chefkoch',ingredients:list};
+  assert.ok(needsForPlan([{day:start,recipe:custom.id,portions:4}],[],{[custom.id]:custom})
+    .every(item=>!item.unmeasured&&item.quantity>0));
+});
+
+test('Chefkoch-Import löst Rezeptbild, Autor und verschachtelte Schritte auf',async()=>{
+  const {chefkochRecipeURL,parseChefkochRecipe}=await import('../supabase/functions/import-chefkoch/recipe.mjs');
+  const url='https://www.chefkoch.de/rezepte/12345678/Test.html';
+  const image='https://img.chefkoch-cdn.de/rezepte/12345678/bilder/1/test.jpg';
+  const html='<script type="application/ld+json">'+JSON.stringify({'@graph':[
+    {'@type':'Recipe',name:'Testgericht von Person',author:{'@id':'author'},image:{'@id':'plate'},recipeYield:['4 Portionen'],
+      prepTime:'PT10M',cookTime:'PT15M',recipeIngredient:['300 g Kartoffeln'],
+      recipeInstructions:[{'@type':'HowToSection',itemListElement:[{text:'Schälen &amp; waschen.'},{text:'Kochen.'}]}]},
+    {'@type':'ImageObject','@id':'plate',contentUrl:image},{'@type':'Person','@id':'author',name:'Person'}
+  ]})+'</script>';
+  assert.equal(chefkochRecipeURL(url+'?utm_source=ios#details'),url);
+  assert.equal(chefkochRecipeURL('https://www.chefkoch.de.example.org/rezepte/12345678/Test.html'),null);
+  assert.deepEqual(parseChefkochRecipe(html,url),
+    {name:'Testgericht',author:'Person',source:url,image,servings:4,minutes:25,ingredients:'300 g Kartoffeln',instructions:'Schälen & waschen.\n\nKochen.'});
+});

@@ -52,17 +52,40 @@ export function searchRecipes(catalog,query){
   });
 }
 
-export function recipeIngredients(text){
+const basicUnits=/^(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|stk\.?|stücke|stück)\s+(.{1,100})$/iu;
+const importUnits=/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)\s+(?:(kg|g|ml|l|stk\.?|stücke|stück|bund|dosen?|packung(?:en)?|pck\.?|becher|gläser|glas|zehen?|scheiben?|tl|el|prisen?)\s+)?(.{1,200})$/iu;
+const symbols={ '½':'1/2','¼':'1/4','¾':'3/4','⅓':'1/3','⅔':'2/3','⅛':'1/8' };
+
+function recipeAmount(value){
+  return (value??'').split(/\s+/).reduce((sum,part)=>{
+    const [number,divisor]=part.replace(',','.').split('/').map(Number);
+    return sum+number/(divisor??1);
+  },0);
+}
+function recipeIngredientName(text){
+  return text.replace(/^m\.-große[nr]?\s+|^(?:kleine|große|mittelgroße)[nr]?\s+/i,'')
+    .replace(/([\p{L}])\((er|en|n|e|s)\)(?=\W|$)/gu,'$1$2')
+    .replace(/\s*\([^)]*\)\s*$/,'').trim().slice(0,100);
+}
+export function recipeIngredients(text,{imported=false}={}){
   const known=Object.values(recipeBook).flatMap(recipe=>recipe.ingredients);
   return text.split(/\r?\n/).map(row=>row.trim()).filter(Boolean).map(row=>{
-    const match=row.match(/^(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|stk\.?|stücke|stück)\s+(.{1,100})$/iu);
-    const name=(match?.[3]??'').trim();
+    const prepared=imported?row.replace(/[½¼¾⅓⅔⅛]/g,char=>' '+symbols[char]).replace(/\b(TL|EL),/gi,'$1 ').trim():row;
+    const match=prepared.match(imported?importUnits:basicUnits);
+    const name=imported?recipeIngredientName(match?.[3]??''):(match?.[3]??'').trim();
     const label=(match?.[2]??'').toLowerCase();
-    const amount=Number(match?.[1]?.replace(',','.'))*(label==='kg'||label==='l'?1000:1);
-    if(!name||!(amount>0&&amount<=100000)) throw Error('Zutat bitte mit Menge und Einheit schreiben, etwa „250 g '+(name||'Nudeln')+'“.');
+    const amount=recipeAmount(match?.[1])*(label==='kg'||label==='l'?1000:1);
+    const uncertain=!name||!(amount>0&&amount<=100000)||
+      (imported&&(/^(?:tl|el|prisen?)$/.test(label)||/^[-–—,\/]/.test(name)));
+    if(uncertain){
+      if(imported) return {name:row.slice(0,200),quantity:0,unit:'Stk',unmeasured:true};
+      throw Error('Zutat bitte mit Menge und Einheit schreiben, etwa „250 g '+(name||'Nudeln')+'“.');
+    }
     const unit=label==='kg'||label==='g'?'g':label==='ml'||label==='l'?'ml':'Stk';
     const similar=known.find(item=>item.unit===unit&&sameIngredient(item.name,name));
-    return {name,quantity:amount,unit,dept:similar?.dept??'Sonstiges',pack:similar?.pack??null,cost:similar?.cost??null};
+    const measure=imported&&unit==='Stk'&&!/^(?:stk\.?|stücke|stück)?$/.test(label)?match[2]:'';
+    return {name,quantity:amount,unit,dept:similar?.dept??'Sonstiges',pack:similar?.pack??null,cost:similar?.cost??null,
+      ...(imported?{original:row.slice(0,240)}:{}),...(measure?{measure}:{})};
   });
 }
 
@@ -91,7 +114,7 @@ export function planWeek({start, portions, effort, avoid = '', ratings = {}, pan
     leftovers = null;
     const options = Object.values(catalog).filter(recipe => !avoided.some(word => normalize(recipe.name).includes(word) || recipe.ingredients.some(i => normalize(i.name).includes(word))));
     const score = recipe => {
-      const amount = recipe.ingredients.reduce((total, item) => total + Math.min(1, available.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= day)).reduce((n,p) => n + p.quantity * (p.expiry && daysBetween(day,p.expiry) <= 2 ? 1.7 : 1),0) / (item.quantity * portions/(recipe.servings??4))),0);
+      const amount = recipe.ingredients.reduce((total, item) => item.unmeasured?total:total + Math.min(1, available.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= day)).reduce((n,p) => n + p.quantity * (p.expiry && daysBetween(day,p.expiry) <= 2 ? 1.7 : 1),0) / (item.quantity * portions/(recipe.servings??4))),0);
       return amount * 2 + (ratings[recipe.id] ?? 0) * 3 + (recipe.own?1.5:0) - (used.get(recipe.group) ?? 0) * 5 - (lunch.includes(recipe.group) ? 8 : 0) - Math.max(0, recipe.minutes - effort) / 3 - history.filter(h => h.recipe === recipe.id && h.day < start && daysBetween(h.day,start) <= 10).length;
     };
     const recipe = options.sort((a,b) => score(b)-score(a))[0];
@@ -101,6 +124,7 @@ export function planWeek({start, portions, effort, avoid = '', ratings = {}, pan
     const double = offset === 2 && !reserved.has(shift(day,1)) && !nextLunch.includes(recipe.group);
     const servings = portions * (double ? 2 : 1);
     for (const item of recipe.ingredients) {
+      if(item.unmeasured) continue;
       let needed = item.quantity * servings / (recipe.servings??4);
       for (const p of available.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= day)).sort(byExpiry)) {
         const take = Math.min(p.quantity, needed);
@@ -121,6 +145,7 @@ export function needsForPlan(plan, pantry, catalog=recipeBook) {
     const recipe=catalog[meal.recipe];
     if(!recipe) continue;
     for (const item of recipe.ingredients) {
+      if(item.unmeasured) continue;
       let amount = item.quantity * meal.portions / (recipe.servings??4);
       const key = normalize(item.name) + '|' + item.unit;
       for (const p of stock.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= meal.day))) {

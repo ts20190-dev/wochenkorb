@@ -137,6 +137,7 @@ let marketStatus='';
 let offerQuery='';
 let offersLoaded=false;
 let viewWeek=e.today();
+let importedRecipe=null;
 let toastTimer;
 let route='';
 const metric=(quantity,unit)=>new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(quantity)+' '+esc(unit);
@@ -713,10 +714,22 @@ function planDialog(){
     +button('Vorschläge für freie Tage')+'</form>');
 }
 
+function recipePhoto(recipe,kind='detail'){
+  try{
+    const url=new URL(recipe.image);
+    if(url.protocol==='https:'&&url.hostname==='img.chefkoch-cdn.de'&&!url.port&&!url.username&&!url.password&&
+       url.pathname.startsWith('/rezepte/')) return '<img class="recipe-photo recipe-photo-'+kind+'" src="'+esc(url.href)
+      +'" alt="'+esc(kind==='detail'?recipe.name:'')+'" loading="lazy" decoding="async" referrerpolicy="no-referrer">';
+  }catch { /* Recipes without a picture are supported. */ }
+  return '';
+}
+const recipeSourceLabel=recipe=>recipe.provider==='chefkoch'?'Chefkoch':recipe.own?'Eigenes Rezept':'Wochenkorb';
+
 function recipeSearchResults(query,day){
   const matches=e.searchRecipes(recipes(),query).sort((a,b)=>Number(Boolean(b.own))-Number(Boolean(a.own))||a.name.localeCompare(b.name,'de'));
-  return (matches.length?matches.map(recipe=>'<div class="recipe-result"><div><h3>'+esc(recipe.name)+'</h3><small>'
-    +recipe.minutes+' Min. · '+(recipe.own?'Eigenes Rezept':'Wochenkorb')+'</small></div>'
+  return (matches.length?matches.map(recipe=>'<div class="recipe-result"><div class="recipe-result-heading">'
+    +recipePhoto(recipe,'thumbnail')+'<div><h3>'+esc(recipe.name)+'</h3><small>'
+    +recipe.minutes+' Min. · '+recipeSourceLabel(recipe)+'</small></div></div>'
     +action('Ansehen','recipe-open',JSON.stringify([recipe.id,day]),'soft')+'</div>').join(''):empty('Keine passenden Rezepte in deiner Sammlung.'))
     +(query.trim()?'<a class="linkbtn recipe-web" href="https://www.google.com/search?q='+encodeURIComponent(query.trim()+' Rezept')
       +'" rel="noopener noreferrer" target="_blank">Im Web nach Rezepten suchen</a>':'');
@@ -724,19 +737,32 @@ function recipeSearchResults(query,day){
 
 function recipeLibrary(day=''){
   modal('Rezepte','<div class="stack">'+(day?'<p class="muted">Für '+date(day)+'</p>':'')
-    +'<div class="actions">'+action('Eigenes Rezept hinzufügen','recipe-new',day,'primary')+'</div>'
+    +'<div class="actions">'+action('Chefkoch-Link importieren','recipe-import',day,'primary')
+    +action('Eigenes Rezept hinzufügen','recipe-new',day,'soft')+'</div>'
     +'<label>Rezept oder Zutat suchen<input id="recipe-search" type="search" placeholder="z. B. Hähnchen oder Brokkoli" data-day="'+esc(day)+'"></label>'
     +'<div id="recipe-results" class="recipe-results">'+recipeSearchResults('',day)+'</div></div>');
 }
 
-function customRecipeForm(day){
-  modal('Eigenes Rezept hinzufügen','<form id="custom-recipe" data-day="'+esc(day)+'">'
-    +field('Rezeptname','name','','text','maxlength="100" required')
-    +'<div class="formgrid">'+field('Portionen im Rezept','servings',4,'number','min="1" max="24" step=".5" required')
-    +field('Kochzeit in Minuten','minutes',25,'number','min="1" max="480" required')+'</div>'
-    +'<label>Zutaten mit Menge und Einheit<textarea name="ingredients" maxlength="3600" required placeholder="250 g Nudeln&#10;400 ml passierte Tomaten&#10;2 Stück Zwiebeln"></textarea></label>'
-    +'<label>Zubereitung<textarea name="instructions" maxlength="4000" required></textarea></label>'
-    +field('Rezeptlink (optional)','source','','url','maxlength="900" placeholder="https://"')
+function recipeImportForm(day){
+  modal('Chefkoch-Rezept importieren','<form id="chefkoch-import" data-day="'+esc(day)+'">'
+    +field('Chefkoch-Rezeptlink','link','','url','maxlength="1600" placeholder="https://www.chefkoch.de/rezepte/…" required')
+    +button('Rezept laden')+'<p id="recipe-status" role="status"></p></form>'
+    +action('Zur Rezeptsammlung','recipe-library',day,'linkbtn'));
+}
+
+function customRecipeForm(day,draft=null){
+  importedRecipe=draft;
+  const row=draft??{};
+  modal(draft?'Chefkoch-Rezept prüfen':'Eigenes Rezept hinzufügen',
+    (draft?recipePhoto(row)+'<p class="muted">Quelle · Chefkoch'+(row.author?' · '+esc(row.author):'')+'</p>':'')
+    +'<form id="custom-recipe" data-day="'+esc(day)+'" data-imported="'+Boolean(draft)+'">'
+    +field('Rezeptname','name',row.name??'','text','maxlength="100" required')
+    +'<div class="formgrid">'+field('Portionen im Rezept','servings',draft?(row.servings??''):4,'number','min="1" max="24" step=".5" required')
+    +field('Kochzeit in Minuten','minutes',draft?(row.minutes??''):25,'number','min="1" max="1440" required')+'</div>'
+    +'<label>Zutaten mit Menge und Einheit<textarea name="ingredients" maxlength="12000" required placeholder="250 g Nudeln&#10;400 ml passierte Tomaten&#10;2 Stück Zwiebeln">'+esc(row.ingredients??'')+'</textarea></label>'
+    +(draft?'<small>Angaben wie „etwas Salz“ bleiben im Rezept und werden beim Einkauf nicht mit einer Menge angesetzt.</small>':'')
+    +'<label>Zubereitung<textarea name="instructions" maxlength="20000" required>'+esc(row.instructions??'')+'</textarea></label>'
+    +field(draft?'Quelle':'Rezeptlink (optional)','source',row.source??'','url','maxlength="900" placeholder="https://"'+(draft?' readonly':''))
     +button('Rezept speichern')+'<p id="recipe-status" role="status"></p></form>');
 }
 
@@ -751,9 +777,11 @@ function renderRecipe(mealId,choice,day=''){
   const amount=(meal?.portions??recipe.servings??4)/(recipe.servings??4);
   const initialDay=day||[e.today(),weekStart(viewWeek)].sort().at(-1);
   const source=recipe.source&&/^https?:\/\//i.test(recipe.source)?'<a href="'+esc(recipe.source)+'" target="_blank" rel="noopener noreferrer">Rezeptquelle öffnen</a>':'';
-  modal(esc(recipe.name),'<div class="stack"><p class="muted">'+recipe.minutes+' Min. · '+(recipe.own?'Eigenes Rezept':'Wochenkorb-Rezeptsammlung')+'</p>'
+  modal(esc(recipe.name),'<div class="stack">'+recipePhoto(recipe)+'<p class="muted">'+recipe.minutes+' Min. · '+recipeSourceLabel(recipe)
+   +(recipe.author?' · '+esc(recipe.author):'')+'</p>'
    +(meal?.leftover?'<p>Das bereits gekochte Essen aufwärmen.</p>':'<div class="table">'+recipe.ingredients.map(item=>
-     '<div class="row line"><span>'+esc(item.name)+'</span><strong>'+metric(item.quantity*amount,item.unit)+'</strong></div>').join('')+'</div>'
+     '<div class="row line"><span>'+esc(amount===1&&item.original?item.original:item.name)+'</span>'
+     +(item.unmeasured||(amount===1&&item.original)?'':'<strong>'+metric(item.quantity*amount,item.measure??item.unit)+'</strong>')+'</div>').join('')+'</div>'
      +'<p class="detail">'+esc(recipe.instructions)+'</p>'+source)
    +'<div class="actions">'+action('👍 Gefällt mir','rating-up',recipe.id,db.get('rating',voteId(recipe.id))?.value===1?'primary':'')
    +action('👎 Weniger davon','rating-down',recipe.id,db.get('rating',voteId(recipe.id))?.value===-1?'primary':'')
@@ -950,6 +978,7 @@ document.addEventListener('click',async event=>{
     if(task==='recipe') renderRecipe(id);
     if(task==='recipe-library') recipeLibrary(id);
     if(task==='recipe-new') customRecipeForm(id);
+    if(task==='recipe-import') recipeImportForm(id);
     if(task==='recipe-open'){
       const [recipe,day]=JSON.parse(id);
       renderRecipe('',recipe,day);
@@ -960,6 +989,7 @@ document.addEventListener('click',async event=>{
       const recipe=recipes()[meal?.recipe];
       if(!recipe||meal.cooked||meal.leftover) return;
       for(const item of recipe.ingredients){
+        if(item.unmeasured) continue;
         let need=item.quantity*meal.portions/(recipe.servings??4);
         const rows=stock().filter(p=>e.normalize(p.name)===e.normalize(item.name)&&p.unit===item.unit&&(!p.expiry||p.expiry>=e.today())).sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
         for(const p of rows){
@@ -1084,7 +1114,7 @@ main.addEventListener('load',event=>{
   if(event.target.matches('.brochure-paper img')) flyerImageFit(event.target);
 },true);
 main.addEventListener('error',event=>{
-  if(event.target.matches('.offer-visual img, .produce-icon img')) event.target.remove();
+  if(event.target.matches('.offer-visual img, .produce-icon img, .recipe-photo')) event.target.remove();
   if(event.target.matches('.brochure-paper img')){
     if(event.target.hasAttribute('srcset')) {event.target.removeAttribute('srcset');return;}
     const sheet=event.target.closest('.brochure-slide');
@@ -1172,6 +1202,9 @@ main.addEventListener('click',event=>{
     event.stopImmediatePropagation();
     suppressFlyerClick=false;
   }
+},true);
+dialog.addEventListener('error',event=>{
+  if(event.target.matches('.recipe-photo')) event.target.remove();
 },true);
 dialog.addEventListener('input',event=>{
   if(event.target.id==='recipe-search'){
@@ -1263,14 +1296,29 @@ dialog.addEventListener('submit',async event=>{
       add(data.name,{store:form.dataset.store,quantity:Number(data.quantity),unit:data.unit,
         price:data.price===''?null:Number(data.price),availableFrom:form.dataset.start});
     }
+    if(form.id==='chefkoch-import'){
+      $('recipe-status').textContent='Rezept wird geladen …';
+      const draft=await db.importChefkoch(data.link.trim());
+      if(!dialog.open||!form.isConnected) return;
+      const existing=Object.values(recipes()).find(recipe=>recipe.provider==='chefkoch'&&recipe.source===draft.source);
+      if(existing){
+        renderRecipe('',existing.id,form.dataset.day);
+        toast('Dieses Chefkoch-Rezept ist bereits in deiner Sammlung.');
+      }else customRecipeForm(form.dataset.day,draft);
+      return;
+    }
     if(form.id==='custom-recipe'){
-      const name=data.name.trim(), instructions=data.instructions.trim(), ingredients=e.recipeIngredients(data.ingredients);
-      const source=data.source.trim();
+      const imported=form.dataset.imported==='true'?importedRecipe:null;
+      const name=data.name.trim(), instructions=data.instructions.trim();
+      const ingredients=e.recipeIngredients(data.ingredients,{imported:Boolean(imported)});
+      const source=imported?.source??data.source.trim();
       if(!name||!instructions||!ingredients.length) throw Error('Ergänze Namen, Zutaten und Zubereitung.');
       if(source&&!/^https?:\/\//i.test(source)) throw Error('Der Rezeptlink muss mit https:// oder http:// beginnen.');
       const id='recipe:'+db.uid();
       db.put('settings',id,{name,instructions,ingredients,source,minutes:Number(data.minutes),servings:Number(data.servings),
-        group:e.normalize(name).split(' ')[0],own:true});
+        group:e.normalize(name).split(' ')[0],own:true,
+        ...(imported?{provider:'chefkoch',image:imported.image,author:imported.author}:{})});
+      importedRecipe=null;
       renderRecipe('',id,form.dataset.day);
       toast('Rezept gespeichert');
       return;

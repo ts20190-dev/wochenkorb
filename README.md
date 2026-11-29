@@ -16,7 +16,7 @@ Im Browser `http://localhost:8000` öffnen. `npm run build` erzeugt die statisch
 ## Verwenden
 
 1. Unter **Familie** Budget, Portionen, Stammmarkt, Region und Vorlieben einstellen.
-2. Unter **Wochenplan → Rezepte öffnen** nach Namen und Zutaten suchen, eigene Rezepte speichern oder ein Rezept einem Tag zuordnen. **Woche planen** schlägt Gerichte für freie Tage vor. Optional vorher den Kita-Speiseplan erfassen. **Einkauf berechnen** übernimmt auf Wunsch die benötigten Zutaten in die Einkaufsliste.
+2. Unter **Wochenplan → Rezepte öffnen** nach Namen und Zutaten suchen, eigene Rezepte speichern oder unter **Chefkoch-Link importieren** ein Rezept mit Bild laden, prüfen und speichern. Anschließend lässt sich das Gericht einem Tag zuordnen. **Woche planen** schlägt Gerichte für freie Tage vor. Optional vorher den Kita-Speiseplan erfassen. **Einkauf berechnen** übernimmt auf Wunsch die benötigten Zutaten in die Einkaufsliste.
 3. Unter **Einkauf** Artikel ergänzen. Der **Einkaufsmodus** gruppiert sie nach Markt und Abteilung und speichert Häkchen auch offline.
 4. Unter **Angebote → Prospekte ansehen** ein Titelbild auswählen. Die ganze Seite passt in die Leseansicht. Seitlich wischen oder mit den Tasten blättern. Über die Seitenzahl öffnet sich die Seitenübersicht. Mit der Lupe lassen sich Details vergrößern. Mit **+** im Prospekt öffnet sich die Artikelkarte. Sind Produktflächen verfügbar, zeigt sie den Bildausschnitt. Menge wählen und mit **Auf die Liste** bestätigen. Das Häkchen zeigt den gespeicherten Artikel. Eine falsche Auswahl lässt sich sofort über **Rückgängig** korrigieren.
 5. Einen **Kassenzettel fotografieren**, Preiszeilen prüfen und Mengen beziehungsweise Haltbarkeit ergänzen. Die App übernimmt bestätigte Zeilen in Preishistorie und Vorrat. Bei einem Rezept bucht **Gekocht** passende Vorräte ab.
@@ -32,6 +32,12 @@ Im Browser `http://localhost:8000` öffnen. `npm run build` erzeugt die statisch
 5. Optional strukturierte Angebotsfeeds wie in der [Architektur](docs/architektur.md) anschließen und **Angebote aktualisieren** einmal manuell starten. Der tägliche Lauf ist bereits definiert.
 
 Der Betrieb ist für die kostenlosen Kontingente der Dienste ausgelegt. Quoten, Verfügbarkeit von E-Mail-Zustellung und Konditionen der Angebotsquelle hängen vom jeweiligen Anbieter ab.
+
+## Chefkoch-Import veröffentlichen
+
+Die statische App ruft für den Import die Supabase Edge Function `import-chefkoch` auf. Sie liest die öffentlich sichtbaren strukturierten Rezeptdaten und liefert den Bildlink mitsamt Zutaten, Portionen und Zubereitung. Erst **Rezept speichern** legt eine Kopie in der privaten Rezeptsammlung an.
+
+Den Code aus `supabase/functions/import-chefkoch` über Supabase als Edge Function bereitstellen. Der Gateway-Schalter `verify_jwt` ist deaktiviert, da die Funktion den öffentlichen Projektschlüssel selbst abgleicht und ausschließlich Chefkoch-Rezeptseiten abruft. Für eine andere Hosting-Adresse `CHEFKOCH_ORIGINS` in den Funktions-Secrets auf die erlaubte HTTPS-Herkunft ohne Unterpfad setzen. Mehrere erlaubte Herkünfte werden durch Kommas getrennt.
 
 ## Anmeldung mit Google und Apple
 

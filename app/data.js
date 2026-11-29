@@ -212,6 +212,16 @@ export async function invite() {
   if(error) throw error;
   return data;
 }
+export async function importChefkoch(link){
+  if(!configured) throw Error('Der Chefkoch-Import ist für diese Installation noch nicht eingerichtet.');
+  const url=new URL('functions/v1/import-chefkoch',config.url.replace(/\/?$/,'/'));
+  url.searchParams.set('url',link);
+  const response=await fetch(url,{headers:{apikey:config.key},signal:AbortSignal.timeout(16000)});
+  const result=await response.json().catch(()=>null);
+  if(!response.ok||!result?.name) throw Error(result?.message||'Das Chefkoch-Rezept konnte nicht geladen werden.');
+  return result;
+}
+
 export async function marketOffers() {
   const readOffers=path=>fetch(path,{cache:'no-store'}).then(async response=>{
     const data=response.ok?await response.json():[];

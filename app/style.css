@@ -178,3 +178,8 @@ dialog.flyer-detail{
 .social-auth button:disabled{opacity:.56;cursor:default}
 .social-auth p{grid-column:1/-1;font-size:.9rem}
 .social-auth p:empty{display:none}
+
+.recipe-result-heading{display:flex;align-items:center;gap:10px;min-width:0}
+.recipe-photo{display:block;background:var(--soft);object-fit:cover;border-radius:10px}
+.recipe-photo-thumbnail{width:64px;height:48px;flex:none}
+.recipe-photo-detail{width:100%;max-height:34dvh;aspect-ratio:16 / 9;margin-bottom:4px}
