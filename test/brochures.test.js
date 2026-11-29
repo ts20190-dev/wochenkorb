@@ -17,7 +17,7 @@ test('Lidl-Markierung liegt im Original und verwendet dieselbe Artikel-ID wie di
     ]}]
   }};
   const book=parseLidlBook(data,'01234');
-  assert.deepEqual(book.pages[0].hotspots,[{x:25,y:40,offerId:parseLidl(data,'01234')[0].id}]);
+  assert.deepEqual(book.pages[0].hotspots,[{x:25,y:40,width:10,height:20,offerId:parseLidl(data,'01234')[0].id}]);
   assert.equal(brochurePageIndex(-5,10),0);
   assert.equal(brochurePageIndex(15,10),9);
 });
@@ -58,4 +58,14 @@ test('Nur einen Treffer für einen über zwei Zeilen getrennten Produktnamen anz
     '5\t1\t2\t1\t1\t1\t480\t350\t86\t16\t95\tTomaten'
   ].join('\n');
   assert.deepEqual(selectRecognizedItems(rows).map(row=>row.name),['Dattelcherrytomaten']);
+});
+
+test('Ein Tipp im Händlerbereich hat Vorrang und leere Stellen bleiben ohne Treffer',async()=>{
+  const {closestBrochureItem}=await import('../app/brochures.js');
+  const offer={x:35,y:30,width:34,height:40,name:'Händlerartikel'};
+  const ocr={x:48,y:41,name:'Erkannter Artikel'};
+  assert.equal(closestBrochureItem([offer,ocr],50,42),offer);
+  assert.equal(closestBrochureItem([offer,ocr],60,45),ocr);
+  assert.equal(closestBrochureItem([offer,ocr],62,46),undefined);
+  assert.equal(closestBrochureItem([{name:'Ohne Bildposition'}],30,30),undefined);
 });

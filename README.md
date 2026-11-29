@@ -18,9 +18,10 @@ Im Browser `http://localhost:8000` öffnen. `npm run build` erzeugt die statisch
 1. Unter **Familie** Budget, Portionen, Stammmarkt, Region und Vorlieben einstellen.
 2. Unter **Wochenplan** optional den Kita-Plan fotografieren und den erkannten Text prüfen. **Woche planen** erstellt Abendessen für sieben aufeinanderfolgende Tage. Den Einkaufsvorschlag prüfen und übernehmen.
 3. Unter **Einkauf** Artikel ergänzen. Der **Einkaufsmodus** gruppiert sie nach Markt und Abteilung und speichert Häkchen auch offline.
-4. Einen **Kassenzettel fotografieren**, Preiszeilen prüfen und Mengen beziehungsweise Haltbarkeit ergänzen. Die App übernimmt bestätigte Zeilen in Preishistorie und Vorrat. Bei einem Rezept bucht **Gekocht** passende Vorräte ab.
-5. Nach wiederholten Käufen erscheinen auf **Heute** bei Bedarf kurze Rückfragen. Rezepte lassen sich mit Daumen hoch oder runter bewerten.
-6. Auf dem iPhone die veröffentlichte HTTPS-Adresse in Safari öffnen, **Teilen**, **Zum Home-Bildschirm** und **Hinzufügen** wählen. Die App einmal online mit der gewünschten Liste öffnen, bevor sie offline gebraucht wird.
+4. Unter **Angebote → Prospekte ansehen** ein Titelbild auswählen. Mit **+** im Bild kommt der Artikel direkt auf die Einkaufsliste. Das Häkchen zeigt den gespeicherten Artikel. Eine falsche Auswahl lässt sich sofort über **Rückgängig** korrigieren.
+5. Einen **Kassenzettel fotografieren**, Preiszeilen prüfen und Mengen beziehungsweise Haltbarkeit ergänzen. Die App übernimmt bestätigte Zeilen in Preishistorie und Vorrat. Bei einem Rezept bucht **Gekocht** passende Vorräte ab.
+6. Nach wiederholten Käufen erscheinen auf **Heute** bei Bedarf kurze Rückfragen. Rezepte lassen sich mit Daumen hoch oder runter bewerten.
+7. Auf dem iPhone die veröffentlichte HTTPS-Adresse in Safari öffnen, **Teilen**, **Zum Home-Bildschirm** und **Hinzufügen** wählen. Die App einmal online mit der gewünschten Liste öffnen, bevor sie offline gebraucht wird.
 
 ## Kostenlos veröffentlichen
 

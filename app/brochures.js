@@ -26,7 +26,9 @@ export function brochureScanKey(book,page) {
 }
 
 export function closestBrochureItem(items,x,y) {
-  return items.map(item=>({item,dx:Math.abs(item.x-x),dy:Math.abs(item.y-y)}))
-    .filter(hit=>hit.dx<=20&&hit.dy<=17)
+  const hits=items.map(item=>({item,dx:Math.abs(item.x-x),dy:Math.abs(item.y-y)}));
+  const insideRetailerArea=hits.filter(({item,dx,dy})=>item.width>0&&item.height>0&&dx<=item.width/2&&dy<=item.height/2);
+  const closeToLabel=hits.filter(({item,dx,dy})=>!item.width&&!item.height&&dx<=13&&dy<=11);
+  return (insideRetailerArea.length?insideRetailerArea:closeToLabel)
     .sort((a,b)=>(a.dx**2+a.dy**2)-(b.dx**2+b.dy**2))[0]?.item;
 }

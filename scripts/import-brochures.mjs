@@ -28,7 +28,7 @@ function hotspot(link,offerId) {
   const {left,top,width,height}=link;
   if(!offerId||![left,top,width,height].every(Number.isFinite)) return null;
   const x=left+width/2,y=top+height/2;
-  return x>=0&&x<=100&&y>=0&&y<=100?{x,y,offerId}:null;
+  return x>=0&&x<=100&&y>=0&&y<=100?{x,y,width,height,offerId}:null;
 }
 export function parseLidlBook(data,region) {
   const flyer=data.flyer;

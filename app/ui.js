@@ -54,6 +54,8 @@ let brochureMode=startParams.get('ansicht')==='prospekt';
 let brochures=[];
 let brochuresLoaded=false;
 let brochureId='';
+let brochureStore='';
+let brochureUndo=null;
 let brochureIndex=0;
 let brochureTouch=null;
 let brochureScans={};
@@ -108,10 +110,16 @@ let viewWeek=e.today();
 let toastTimer;
 let route='';
 const metric=(quantity,unit)=>new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(quantity)+' '+esc(unit);
-function toast(message) {
-  $('toast').textContent=message;
+function toast(message,undo=false) {
+  const status=$('toast');
+  status.textContent=message;
+  if(undo) status.insertAdjacentHTML('beforeend',action('Rückgängig','book-undo'));
+  else brochureUndo=null;
   clearTimeout(toastTimer);
-  toastTimer=setTimeout(()=>$('toast').textContent='',4000);
+  toastTimer=setTimeout(()=>{
+    status.textContent='';
+    brochureUndo=null;
+  },undo?7000:4000);
 }
 const regionalOffers=()=>offers.filter(o=>(o.region==='bundesweit'||o.region===offerRegion())&&(!o.edition||!selectedAldiEdition()||o.edition===selectedAldiEdition()));
 const listedOffers=()=>regionalOffers().filter(o=>o.end>=e.today()&&o.start<=e.shift(e.today(),7));
@@ -239,10 +247,7 @@ function availableBrochures() {
   return brochures.filter(book=>(!book.region||book.region===offerRegion())&&(!book.edition||!selectedAldiEdition()||book.edition===selectedAldiEdition())&&(!book.end||book.end>=e.today()));
 }
 function currentBrochure() {
-  const available=availableBrochures();
-  return available.find(book=>book.id===brochureId)
-    ?? available.find(book=>book.store===offerStore&&(!offerMarket||book.marketId===offerMarket))
-    ?? available[0];
+  return availableBrochures().find(book=>book.id===brochureId);
 }
 function brochureSelect(label,id,values,current){
   return '<label>'+label+'<select id="'+id+'">'+values.map(([value,name])=>'<option value="'+esc(value)+'" '+(value===current?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
@@ -252,6 +257,7 @@ function bookPosition(amount) {
   if(!book) return;
   brochureIndex=brochurePageIndex(brochureIndex+amount,book.pages.length);
   render();
+  $('brochure-sheet')?.scrollIntoView({block:'nearest'});
 }
 function scannedItems(book,page) {
   return (brochureScans[brochureScanKey(book,page)]??[]).filter(item=>typeof item.name==='string'&&item.name.trim()
@@ -260,68 +266,113 @@ function scannedItems(book,page) {
 function selectedBookPage(book) {
   return book.pages[brochurePageIndex(brochureIndex,book.pages.length)];
 }
-function bookOffer(id,book) {
-  return id?regionalOffers().find(o=>o.id===id&&o.end>=e.today()&&matchesBrochure(o,book)):null;
+function editBookItem(book) {
+  modal('Artikel aus dem Prospekt','<form id="book-item" data-store="'+esc(book.store)+'">'
+    +'<p class="muted">'+esc(book.title)+'</p>'+field('Artikel','name','','text','required maxlength="100"')+'<div class="quick-products" id="book-suggestions"></div>'
+    +'<div class="formgrid">'+field('Menge','quantity',1,'number',numeric)+select('Einheit','unit',units,'Stk')+'</div>'
+    +field('Gesamtpreis (€)','price','','number','min="0" max="100000" step=".01"')+button('Auf die Einkaufsliste')+'</form>');
+  if(book.start&&book.start>e.today()) $('book-item').dataset.start=book.start;
 }
-function editBookItem(book,recognized={}) {
-  const offer=bookOffer(recognized.offerId,book);
-  const name=offer?.name??recognized.name??'';
-  const price=offer?.price??recognized.price??'';
-  const title=name?'Produkt aus dem Prospekt':'Artikel aus dem Prospekt';
-  const details=(offer?.edition?'ALDI '+offer.edition:book.marketId?book.title:book.store)+(price===''&&name?' · Preis nicht sicher erkannt':'');
-  modal(title,'<form id="book-item" data-store="'+esc(book.store)+'" data-offer-id="'+esc(offer?.id??'')+'" data-origin="'+(name?'scan':'manual')+'">'
-    +'<p class="muted">'+esc(details)+'</p>'+field('Artikel','name',name,'text','required maxlength="100"')+'<div class="quick-products" id="book-suggestions"></div>'
-    +'<div class="formgrid">'+field('Menge','quantity',offer?.size??1,'number',numeric)+select('Einheit','unit',units,offer?.unit??'Stk')+'</div>'
-    +field('Gesamtpreis (€)','price',price,'number','min="0" max="100000" step=".01"')+button('Auf die Einkaufsliste')+'</form>');
-  const start=offer?.start??book.start;
-  if(start&&start>e.today()) $('book-item').dataset.start=start;
+
+const bookDates=book=>[book.start,book.end].filter(Boolean)
+  .map(day=>date(day,{day:'numeric',month:'short'})).join(' – ');
+
+function brochureShelf(available){
+  const stores=[...new Set(available.map(book=>book.store))];
+  const store=stores.includes(brochureStore)?brochureStore:'';
+  const filters=stores.length>1?'<div class="store-tabs" aria-label="Prospekte nach Markt">'+['',...stores].map(chain=>
+    action(chain==='Aldi'&&selectedAldiEdition()?'ALDI '+esc(selectedAldiEdition()):esc(chain||'Alle Märkte'),
+      'book-filter',chain,store===chain?'selected':'')).join('')+'</div>':'';
+  const books=available.filter(book=>!store||book.store===store).map(book=>{
+    const cover=brochureImage(book.pages[0]?.image);
+    return action('<span class="flyer-cover">'+(cover?'<img src="'+esc(cover)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">':'')
+      +'</span><strong>'+esc(book.title)+'</strong>'+(bookDates(book)?'<small>'+bookDates(book)+'</small>':''),'book-open',book.id,'flyer-cover-card');
+  }).join('');
+  return head('Prospekte',offerRegion()?'PLZ '+esc(offerRegion()):'',action('Angebotsliste','toggle-brochure','','soft'))
+    +filters+(available.length?'<div class="flyer-covers">'+books+'</div>':empty(brochuresLoaded?'Für diese Region sind gerade keine Prospekte verfügbar.':'Prospekte werden geladen …'))
+    +action('Märkte in meiner Nähe','markets','','flyer-markets');
+}
+
+function pageProducts(book,page) {
+  const offersById=new Map(regionalOffers().filter(o=>o.end>=e.today()&&matchesBrochure(o,book)).map(o=>[o.id,o]));
+  const mapped=(page.hotspots??[]).filter(spot=>offersById.has(spot.offerId)&&
+    [spot.x,spot.y].every(value=>Number.isFinite(value)&&value>=0&&value<=100));
+  const recognized=scannedItems(book,page).filter(item=>!mapped.some(spot=>
+    spot.offerId===item.offerId&&Math.hypot(spot.x-item.x,spot.y-item.y)<14));
+  const positioned=[...mapped,...recognized];
+  const related=(page.relatedIds??[]).filter(offerId=>offersById.has(offerId)&&!positioned.some(item=>item.offerId===offerId)).map(offerId=>({offerId}));
+  return [...positioned,...related].map(item=>{
+    const offer=offersById.get(item.offerId);
+    return {...item,offer,name:offer?.name??item.name,price:offer?.price??item.price,
+      quantity:offer?.size??1,unit:offer?.unit??'Stk'};
+  });
+}
+
+function listProduct(product,book,rows) {
+  return rows.find(row=>row.store===book.store&&row.unit===product.unit&&e.normalize(row.name)===e.normalize(product.name)&&
+    (!product.offer||row.offerId===product.offer.id));
+}
+
+function addBookProduct(book,product,trigger){
+  if(listProduct(product,book,items().filter(row=>!row.done))) return;
+  const keepFocus=trigger?.matches(':focus-visible');
+  const {offer,price,quantity,unit}=product;
+  const result=add(product.name,{store:book.store,quantity,unit,price:price??null,availableFrom:offer?.start??book.start,
+    ...(offer?{offerId:offer.id,offerImage:offer.image,offerEdition:offer.edition}:{}),
+    estimate:price!=null&&(!offer||Boolean(offer.priceUnverified||offer.condition))},{announce:false});
+  if(!result) return;
+  brochureUndo={...result,added:db.get('list',result.id)};
+  toast(product.name+' auf der Einkaufsliste',true);
+  if(keepFocus){
+    main.querySelector('[data-book-view="'+trigger.dataset.bookView+'"][data-id="'+trigger.dataset.id+'"]')?.focus({preventScroll:true});
+  }
+}
+
+function brochureProductButton(product,i,inList,view,contents,style=''){
+  const label=esc(product.name+(inList?' auf der Einkaufsliste':' hinzufügen'));
+  return '<button type="button" class="flyer-'+view+(inList?' added':'')+'"'+style
+    +' data-action="book-product" data-book-view="'+view+'" data-id="'+i+'" aria-label="'+label
+    +'" aria-disabled="'+inList+'" title="'+label+'">'+contents+'</button>';
 }
 
 function brochuresPage(){
-  const available=availableBrochures();
   const book=currentBrochure();
-  const intro=head('Prospekte',offerRegion()?'PLZ '+esc(offerRegion()):'',action('Zur Angebotsliste','toggle-brochure','','soft'));
-  if(!book) return intro+empty(brochuresLoaded?'Für diese Region sind gerade keine Prospekte verfügbar.':'Prospekte werden geladen …')
-    +action('Märkte in meiner Nähe','markets');
+  if(!book) return brochureShelf(availableBrochures());
   const index=brochurePageIndex(brochureIndex,book.pages.length);
   const selected=selectedBookPage(book);
   const image=brochureImage(selected.image);
   const highResolution=brochureImage(selected.scanImage);
   const responsiveImage=highResolution&&highResolution!==image?' srcset="'+esc(highResolution)+' 2x"':'';
   const source=brochureSource(book.source);
-  const availableOffers=regionalOffers().filter(o=>o.end>=e.today()&&matchesBrochure(o,book));
-  const offersById=new Map(availableOffers.map(o=>[o.id,o]));
-  const queued=new Set(items().filter(i=>!i.done).map(i=>i.offerId));
-  const mapped=selected.hotspots?.filter(spot=>offersById.has(spot.offerId)&&[spot.x,spot.y].every(n=>Number.isFinite(n)&&n>=0&&n<=100))??[];
-  const recognized=scannedItems(book,selected).map((item,i)=>({...item,i}))
-    .filter(item=>!mapped.some(spot=>spot.offerId===item.offerId&&Math.hypot(spot.x-item.x,spot.y-item.y)<14));
-  const recognizedPins=recognized.map(item=>{
-    const x=Math.min(96,Math.max(4,item.x)), y=Math.min(96,Math.max(4,item.y));
-    return '<button type="button" class="brochure-pin scan-pin" style="left:'+x+'%;top:'+y+'%" data-action="book-recognized" data-id="'+item.i
-      +'" aria-label="'+esc(item.name+' auswählen')+'" title="'+esc(item.name)+'">'+icon('plus')+'</button>';
+  const active=items().filter(row=>!row.done);
+  const products=pageProducts(book,selected).map(product=>({...product,inList:Boolean(listProduct(product,book,active))}));
+  const pins=products.map((product,i)=>{
+    if(!Number.isFinite(product.x)||!Number.isFinite(product.y)) return '';
+    const x=Math.min(95,Math.max(5,product.x)), y=Math.min(96,Math.max(4,product.y));
+    return brochureProductButton(product,i,product.inList,'pin',icon(product.inList?'check':'plus'),
+      ' style="left:'+x+'%;top:'+y+'%"');
   }).join('');
-  const directIds=new Set([...mapped.map(spot=>spot.offerId),...(selected.relatedIds??[])]);
-  const direct=availableOffers.filter(o=>directIds.has(o.id));
-  const pins=mapped.map(spot=>{
-    const offer=offersById.get(spot.offerId);
-    const x=Math.min(95,Math.max(5,spot.x)), y=Math.min(96,Math.max(4,spot.y));
-    return '<button type="button" class="brochure-pin'+(queued.has(spot.offerId)?' added':'')+'" style="left:'+x+'%;top:'+y+'%" data-action="offer-add" data-id="'+esc(spot.offerId)+'" aria-label="'+esc(offer.name+(queued.has(spot.offerId)?' auf der Einkaufsliste':' zur Liste hinzufügen'))+'" title="'+esc(offer.name)+'">'+icon(queued.has(spot.offerId)?'check':'plus')+'</button>';
+  const tiles=products.map((product,i)=>{
+    const picture=offerImageURL(book.store,product.offer?.image);
+    const visual=picture?'<span class="offer-visual" aria-hidden="true"><span>'+productIcon(product.name)+'</span><img src="'+esc(picture)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>':'';
+    const info='<span class="flyer-product-info"><strong>'+esc(product.name)+'</strong>'
+      +(product.price!=null?'<small>'+(!product.offer||product.offer.priceUnverified?'ca. ':'')+euro(product.price)+'</small>':'')+'</span>';
+    return brochureProductButton(product,i,product.inList,'product',visual+info+'<span class="flyer-product-icon">'+icon(product.inList?'check':'plus')+'</span>');
   }).join('');
   const size=Number.isFinite(selected.width)&&selected.width>0&&Number.isFinite(selected.height)&&selected.height>0?
     ' width="'+selected.width+'" height="'+selected.height+'"':'';
   const pageButtons='<div class="brochure-controls">'+action('Zurück','book-prev','','soft',index===0)
-    +brochureSelect('Seite','book-page',book.pages.map((value,i)=>[String(i),value.number+' / '+book.pages.length]),String(index))
+    +brochureSelect('Seite','book-page',book.pages.map((page,i)=>[String(i),page.number+' / '+book.pages.length]),String(index))
     +action('Weiter','book-next','','soft',index===book.pages.length-1)+'</div>';
-  return intro+brochureSelect('Prospekt','book',available.map(b=>[b.id,b.title+(b.start?' · ab '+date(b.start,{day:'numeric',month:'short'}):'')]),book.id)
-   +'<div class="brochure-layout"><section class="brochure-reader">'+pageButtons
-   +'<div id="brochure-sheet" class="brochure-sheet" aria-label="Prospektseite '+selected.number+'">'+(image?'<div class="brochure-paper"><img src="'+esc(image)+'" alt="'+esc(book.title+' · Seite '+selected.number)+'"'+size+responsiveImage+' referrerpolicy="no-referrer">'+pins+recognizedPins+'</div>':'')
-   +'<p class="brochure-image-error" '+(image?'hidden':'')+'>Das Seitenbild ist nicht verfügbar.</p></div>'
-   +'<p class="muted brochure-source">'+(source?'<a href="'+esc(source)+'" target="_blank" rel="noreferrer">Original beim Händler öffnen</a>':'')+'</p></section>'
-   +'<section class="card brochure-list"><h2>Auf dieser Seite</h2>'
-   +(recognized.length?'<p class="muted">Tippe auf ein Produkt im Bild oder wähle es hier.</p><div class="quick-products">'+recognized.map(item=>action(esc(item.name),'book-recognized',item.i)).join('')+'</div>':'')
-   +(direct.length?'<div>'+direct.slice(0,18).map(offerLine).join('')+'</div>':'')
-   +(!recognized.length&&!direct.length?empty(scansLoaded?'Auf dieser Seite wurden keine Produkte erkannt.':'Produkterkennung wird geladen …'):'')
-   +action('Artikel eintippen','book-manual',book.store,'soft')+'</section></div>';
+  return '<div class="flyer-top">'+action('Alle Prospekte','book-close','','soft')+'<a class="flyer-list-link" href="#einkauf">'+icon('basket')+' Einkaufsliste</a></div>'
+    +head(esc(book.title),bookDates(book))
+    +'<div class="brochure-layout" data-flyer-page="'+esc(brochureScanKey(book,selected))+'"><section class="brochure-reader">'+pageButtons
+    +'<div id="brochure-sheet" class="brochure-sheet" aria-label="Prospektseite '+selected.number+'">'+(image?'<div class="brochure-paper"><img src="'+esc(image)+'" alt="'+esc(book.title+' · Seite '+selected.number)+'"'+size+responsiveImage+' referrerpolicy="no-referrer">'+pins+'</div>':'')
+    +'<p class="brochure-image-error" '+(image?'hidden':'')+'>Das Seitenbild ist nicht verfügbar.</p></div></section>'
+    +'<section class="brochure-list"><h2>Artikel auf dieser Seite</h2>'
+    +(tiles?'<div class="flyer-products">'+tiles+'</div>':empty(scansLoaded?'Auf dieser Seite sind keine Artikel zur direkten Übernahme verfügbar.':'Artikel werden geladen …'))
+    +'<div class="flyer-tools">'+action('Artikel selbst eintragen','book-manual','','linkbtn')
+    +(source?'<a href="'+esc(source)+'" target="_blank" rel="noreferrer">Original beim Händler</a>':'')+'</div></section></div>';
 }
 function offerLine(o) {
   const store=o.marketName??(o.edition?'ALDI '+o.edition:o.store);
@@ -339,7 +390,14 @@ function render() {
   $('connection').textContent=db.connection();
   $('account').innerHTML='<span class="avatar">'+esc((db.me()?.email?.[0]||'F').toUpperCase())+'</span><span>Familie</span>';
   if(main.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return;
+  const oldPage=main.querySelector('[data-flyer-page]');
+  const oldPaper=oldPage?.querySelector('.brochure-paper');
   main.innerHTML=({heute:home,einkauf:shoppingPage,plan:planPage,vorrat:pantryPage,angebote:offersPage})[route]();
+  const newPage=main.querySelector('[data-flyer-page]');
+  if(oldPaper&&!oldPaper.hidden&&oldPage.dataset.flyerPage===newPage?.dataset.flyerPage){
+    const image=newPage.querySelector('.brochure-paper img');
+    if(image) image.replaceWith(oldPaper.querySelector('img'));
+  }
 }
 function modal(title,body) {
   dialog.innerHTML='<div class="cardhead"><h2>'+title+'</h2>'+iconButton('Schließen','close','close')+'</div>'+body;
@@ -471,21 +529,24 @@ function optimize(start, through=e.shift(start,6)) {
     dialog.close(); location.hash='einkauf'; toast('Einkaufsliste aktualisiert');
   });
 }
-function add(name,extra={}) {
+function add(name,extra={},{announce=true}={}) {
   name=name.trim().slice(0,100);
   if(!name) return;
   const normalized=e.normalize(name);
   const dept=Object.values(e.recipeBook).flatMap(r=>r.ingredients).find(i=>e.normalize(i.name)===normalized)?.dept
     ?? e.departments[groceryDepartments.findIndex(pattern=>pattern.test(normalized))];
   const row={name,quantity:1,unit:'Stk',store:storeForQuickAdd(),dept:dept??'Sonstiges',done:false,...extra};
-  const previous=items().find(item=>item.store===row.store&&item.unit===row.unit&&e.normalize(item.name)===normalized&&(!row.offerId||item.offerId===row.offerId));
-  if(previous&&!previous.done){
+  const matching=items().filter(item=>item.store===row.store&&item.unit===row.unit&&e.normalize(item.name)===normalized&&(!row.offerId||item.offerId===row.offerId));
+  if(matching.some(item=>!item.done)){
     toast(name+' steht bereits auf der Liste');
     return;
   }
   if(route==='einkauf') document.activeElement?.blur();
-  db.put('list',previous?.id??db.uid(),row);
-  toast(name+' hinzugefügt');
+  const id=matching[0]?.id??db.uid();
+  const previous=db.get('list',id);
+  db.put('list',id,row);
+  if(announce) toast(name+' hinzugefügt');
+  return {id,previous};
 }
 function voice() {
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -641,13 +702,29 @@ document.addEventListener('click',async event=>{
       brochureMode=!brochureMode;
       render();window.scrollTo(0,0);
     }
+    if(task==='book-filter'){brochureStore=id;render();}
+    if(task==='book-open'||task==='book-close'){
+      brochureId=task==='book-open'?id:'';
+      brochureIndex=0;
+      render();window.scrollTo(0,0);
+    }
     if(task==='book-prev') bookPosition(-1);
     if(task==='book-next') bookPosition(1);
-    if(task==='book-manual'||task==='book-recognized'){
+    if(task==='book-manual'||task==='book-product'){
       const book=currentBrochure();
       if(!book) return;
-      const recognized=task==='book-recognized'?scannedItems(book,selectedBookPage(book))[Number(id)]:{};
-      if(recognized) editBookItem(book,recognized);
+      if(task==='book-manual') editBookItem(book);
+      else {
+        const product=pageProducts(book,selectedBookPage(book))[Number(id)];
+        if(product) addBookProduct(book,product,el);
+      }
+    }
+    if(task==='book-undo'&&brochureUndo){
+      const {id,previous,added}=brochureUndo;
+      if(JSON.stringify(db.get('list',id))===JSON.stringify(added)){
+        db.put('list',id,previous??{deleted:true});
+        toast('Hinzufügen rückgängig gemacht');
+      } else toast('Der Artikel wurde inzwischen geändert');
     }
     if(task==='offer-filter'){
       offerStore=id;
@@ -676,9 +753,8 @@ main.addEventListener('click',event=>{
   const book=currentBrochure();
   if(!book) return;
   const bounds=event.target.getBoundingClientRect();
-  const match=closestBrochureItem(scannedItems(book,selectedBookPage(book)),(event.clientX-bounds.left)/bounds.width*100,(event.clientY-bounds.top)/bounds.height*100);
-  if(match) editBookItem(book,match);
-  else toast(scansLoaded?'An dieser Stelle ist kein Produkt erkannt.':'Produkterkennung wird noch geladen.');
+  const match=closestBrochureItem(pageProducts(book,selectedBookPage(book)),(event.clientX-bounds.left)/bounds.width*100,(event.clientY-bounds.top)/bounds.height*100);
+  if(match) addBookProduct(book,match);
 });
 main.addEventListener('error',event=>{
   if(event.target.matches('.offer-visual img, .produce-icon img')) event.target.remove();
@@ -690,16 +766,14 @@ main.addEventListener('error',event=>{
   }
 },true);
 main.addEventListener('change',event=>{
-  if(!['book','book-page'].includes(event.target.id)) return;
-  if(event.target.id==='book'){
-    brochureId=event.target.value;
-    brochureIndex=0;
-  } else brochureIndex=Number(event.target.value);
+  if(event.target.id!=='book-page') return;
+  brochureIndex=Number(event.target.value);
   event.target.blur();
   render();
 });
 main.addEventListener('touchstart',event=>{
-  if(!event.target.closest('#brochure-sheet')||event.touches.length!==1) return;
+  if(event.touches.length!==1){brochureTouch=null;return;}
+  if(!event.target.closest('#brochure-sheet')||(window.visualViewport?.scale??1)>1.05) return;
   brochureTouch={x:event.touches[0].clientX,y:event.touches[0].clientY};
 },{passive:true});
 main.addEventListener('touchend',event=>{
@@ -784,13 +858,8 @@ dialog.addEventListener('submit',async event=>{
     if(form.id==='voice-form') add(data.name);
     if(form.id==='book-item'){
       if(!data.name.trim()) throw Error('Bitte gib einen Artikelnamen ein.');
-      const book=currentBrochure();
-      const offer=book&&bookOffer(form.dataset.offerId,book);
-      const associated=offer&&e.normalize(data.name)===e.normalize(offer.name);
-      add(data.name,{store:form.dataset.store,quantity:Number(data.quantity),unit:data.unit,price:data.price?Number(data.price):null,availableFrom:form.dataset.start,
-        ...(associated?{offerId:offer.id,offerImage:offer.image,offerEdition:offer.edition}:{}),
-        estimate:associated?Boolean(offer.priceUnverified||offer.condition):form.dataset.origin==='scan'&&Boolean(data.price)});
-
+      add(data.name,{store:form.dataset.store,quantity:Number(data.quantity),unit:data.unit,
+        price:data.price===''?null:Number(data.price),availableFrom:form.dataset.start});
     }
     if(form.id==='plan-form'){
       const s=settings();
