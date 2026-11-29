@@ -30,3 +30,32 @@ test('ALDI Süd übernimmt die Prospektwoche über den Jahreswechsel',()=>{
   assert.ok(!matchesBrochure({store:'Aldi',edition:'Nord',start:'2026-12-30',end:'2027-01-02'},book));
   assert.equal(brochureImage('https://prospekt.aldi-sued.de.example.org/image.jpg'),'');
 });
+
+test('Textpositionen erkennen Lebensmittel ohne Katalogeintrag und ordnen einen Druckpreis zu',async()=>{
+  const {selectRecognizedItems}=await import('../scripts/prospect-ocr.mjs');
+  const {closestBrochureItem}=await import('../app/brochures.js');
+  const tsv=[
+    'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext',
+    '1\t1\t0\t0\t0\t0\t0\t0\t1000\t1200\t-1\t',
+    '5\t1\t1\t1\t1\t1\t180\t160\t80\t16\t93\tPaprika',
+    '5\t1\t1\t1\t1\t2\t266\t160\t35\t16\t91\tMix',
+    '5\t1\t2\t1\t1\t1\t208\t205\t85\t25\t92\t1.29',
+    '5\t1\t3\t1\t1\t1\t727\t168\t125\t18\t82\tLauchzwiebeln'
+  ].join('\n');
+  const items=selectRecognizedItems(tsv);
+  assert.equal(items.find(item=>item.name==='Paprika Mix').price,1.29);
+  assert.equal(items.find(item=>item.name==='Lauchzwiebeln').price,undefined);
+  assert.equal(closestBrochureItem(items,23,12).name,'Paprika Mix');
+  assert.equal(closestBrochureItem(items,98,95),undefined);
+});
+
+test('Nur einen Treffer für einen über zwei Zeilen getrennten Produktnamen anzeigen',async()=>{
+  const {selectRecognizedItems}=await import('../scripts/prospect-ocr.mjs');
+  const rows=[
+    'header',
+    '1\t1\t0\t0\t0\t0\t0\t0\t1000\t1200\t-1\t',
+    '5\t1\t1\t1\t1\t1\t480\t330\t105\t18\t93\tDattelcherry-',
+    '5\t1\t2\t1\t1\t1\t480\t350\t86\t16\t95\tTomaten'
+  ].join('\n');
+  assert.deepEqual(selectRecognizedItems(rows).map(row=>row.name),['Dattelcherrytomaten']);
+});

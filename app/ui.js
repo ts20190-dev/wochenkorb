@@ -2,7 +2,7 @@ import * as db from './data.js';
 import * as e from './engine.js';
 import {marketDirectory,nearbyMarkets,searchMarkets,locate} from './markets.js';
 import {offerImageURL} from './offer-images.js';
-import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure} from './brochures.js';
+import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure,brochureScanKey,closestBrochureItem} from './brochures.js';
 import {recognize,barcodeFromImage,productName} from './capture.js';
 
 const $=id=>document.getElementById(id);
@@ -56,6 +56,8 @@ let brochuresLoaded=false;
 let brochureId='';
 let brochureIndex=0;
 let brochureTouch=null;
+let brochureScans={};
+let scansLoaded=false;
 let regionHint=/^\d{5}$/.test(requestedZip)?requestedZip:'';
 let editionHint='';
 let offerMarket='';
@@ -251,6 +253,30 @@ function bookPosition(amount) {
   brochureIndex=brochurePageIndex(brochureIndex+amount,book.pages.length);
   render();
 }
+function scannedItems(book,page) {
+  return (brochureScans[brochureScanKey(book,page)]??[]).filter(item=>typeof item.name==='string'&&item.name.trim()
+    &&[item.x,item.y].every(value=>Number.isFinite(value)&&value>=0&&value<=100));
+}
+function selectedBookPage(book) {
+  return book.pages[brochurePageIndex(brochureIndex,book.pages.length)];
+}
+function bookOffer(id,book) {
+  return id?regionalOffers().find(o=>o.id===id&&o.end>=e.today()&&matchesBrochure(o,book)):null;
+}
+function editBookItem(book,recognized={}) {
+  const offer=bookOffer(recognized.offerId,book);
+  const name=offer?.name??recognized.name??'';
+  const price=offer?.price??recognized.price??'';
+  const title=name?'Produkt aus dem Prospekt':'Artikel aus dem Prospekt';
+  const details=(offer?.edition?'ALDI '+offer.edition:book.marketId?book.title:book.store)+(price===''&&name?' · Preis nicht sicher erkannt':'');
+  modal(title,'<form id="book-item" data-store="'+esc(book.store)+'" data-offer-id="'+esc(offer?.id??'')+'" data-origin="'+(name?'scan':'manual')+'">'
+    +'<p class="muted">'+esc(details)+'</p>'+field('Artikel','name',name,'text','required maxlength="100"')+'<div class="quick-products" id="book-suggestions"></div>'
+    +'<div class="formgrid">'+field('Menge','quantity',offer?.size??1,'number',numeric)+select('Einheit','unit',units,offer?.unit??'Stk')+'</div>'
+    +field('Gesamtpreis (€)','price',price,'number','min="0" max="100000" step=".01"')+button('Auf die Einkaufsliste')+'</form>');
+  const start=offer?.start??book.start;
+  if(start&&start>e.today()) $('book-item').dataset.start=start;
+}
+
 function brochuresPage(){
   const available=availableBrochures();
   const book=currentBrochure();
@@ -258,13 +284,22 @@ function brochuresPage(){
   if(!book) return intro+empty(brochuresLoaded?'Für diese Region sind gerade keine Prospekte verfügbar.':'Prospekte werden geladen …')
     +action('Märkte in meiner Nähe','markets');
   const index=brochurePageIndex(brochureIndex,book.pages.length);
-  const selected=book.pages[index];
+  const selected=selectedBookPage(book);
   const image=brochureImage(selected.image);
+  const highResolution=brochureImage(selected.scanImage);
+  const responsiveImage=highResolution&&highResolution!==image?' srcset="'+esc(highResolution)+' 2x"':'';
   const source=brochureSource(book.source);
   const availableOffers=regionalOffers().filter(o=>o.end>=e.today()&&matchesBrochure(o,book));
   const offersById=new Map(availableOffers.map(o=>[o.id,o]));
   const queued=new Set(items().filter(i=>!i.done).map(i=>i.offerId));
   const mapped=selected.hotspots?.filter(spot=>offersById.has(spot.offerId)&&[spot.x,spot.y].every(n=>Number.isFinite(n)&&n>=0&&n<=100))??[];
+  const recognized=scannedItems(book,selected).map((item,i)=>({...item,i}))
+    .filter(item=>!mapped.some(spot=>spot.offerId===item.offerId&&Math.hypot(spot.x-item.x,spot.y-item.y)<14));
+  const recognizedPins=recognized.map(item=>{
+    const x=Math.min(96,Math.max(4,item.x)), y=Math.min(96,Math.max(4,item.y));
+    return '<button type="button" class="brochure-pin scan-pin" style="left:'+x+'%;top:'+y+'%" data-action="book-recognized" data-id="'+item.i
+      +'" aria-label="'+esc(item.name+' auswählen')+'" title="'+esc(item.name)+'">'+icon('plus')+'</button>';
+  }).join('');
   const directIds=new Set([...mapped.map(spot=>spot.offerId),...(selected.relatedIds??[])]);
   const direct=availableOffers.filter(o=>directIds.has(o.id));
   const pins=mapped.map(spot=>{
@@ -279,11 +314,14 @@ function brochuresPage(){
     +action('Weiter','book-next','','soft',index===book.pages.length-1)+'</div>';
   return intro+brochureSelect('Prospekt','book',available.map(b=>[b.id,b.title+(b.start?' · ab '+date(b.start,{day:'numeric',month:'short'}):'')]),book.id)
    +'<div class="brochure-layout"><section class="brochure-reader">'+pageButtons
-   +'<div id="brochure-sheet" class="brochure-sheet" aria-label="Prospektseite '+selected.number+'">'+(image?'<div class="brochure-paper"><img src="'+esc(image)+'" alt="'+esc(book.title+' · Seite '+selected.number)+'"'+size+' referrerpolicy="no-referrer">'+pins+'</div>':'')
+   +'<div id="brochure-sheet" class="brochure-sheet" aria-label="Prospektseite '+selected.number+'">'+(image?'<div class="brochure-paper"><img src="'+esc(image)+'" alt="'+esc(book.title+' · Seite '+selected.number)+'"'+size+responsiveImage+' referrerpolicy="no-referrer">'+pins+recognizedPins+'</div>':'')
    +'<p class="brochure-image-error" '+(image?'hidden':'')+'>Das Seitenbild ist nicht verfügbar.</p></div>'
    +'<p class="muted brochure-source">'+(source?'<a href="'+esc(source)+'" target="_blank" rel="noreferrer">Original beim Händler öffnen</a>':'')+'</p></section>'
-   +'<section class="card brochure-list"><h2>Aus dem Prospekt</h2>'+action(icon('plus')+' Artikel eintippen','book-manual',book.store,'primary')
-   +(direct.length?'<div>'+direct.slice(0,18).map(offerLine).join('')+'</div>':empty('Für diese Seite sind keine verknüpften Produkte verfügbar.'))+'</section></div>';
+   +'<section class="card brochure-list"><h2>Auf dieser Seite</h2>'
+   +(recognized.length?'<p class="muted">Tippe auf ein Produkt im Bild oder wähle es hier.</p><div class="quick-products">'+recognized.map(item=>action(esc(item.name),'book-recognized',item.i)).join('')+'</div>':'')
+   +(direct.length?'<div>'+direct.slice(0,18).map(offerLine).join('')+'</div>':'')
+   +(!recognized.length&&!direct.length?empty(scansLoaded?'Auf dieser Seite wurden keine Produkte erkannt.':'Produkterkennung wird geladen …'):'')
+   +action('Artikel eintippen','book-manual',book.store,'soft')+'</section></div>';
 }
 function offerLine(o) {
   const store=o.marketName??(o.edition?'ALDI '+o.edition:o.store);
@@ -605,12 +643,11 @@ document.addEventListener('click',async event=>{
     }
     if(task==='book-prev') bookPosition(-1);
     if(task==='book-next') bookPosition(1);
-    if(task==='book-manual') {
+    if(task==='book-manual'||task==='book-recognized'){
       const book=currentBrochure();
-      modal('Artikel aus dem Prospekt','<form id="book-item" data-store="'+esc(id)+'">'+field('Artikel','name','','text','required maxlength="100"')+'<div class="quick-products" id="book-suggestions"></div>'
-        +'<div class="formgrid">'+field('Menge','quantity',1,'number',numeric)+select('Einheit','unit',units,'Stk')+'</div>'
-        +field('Gesamtpreis (€)','price','','number','min="0" max="100000" step=".01"')+button('Auf die Einkaufsliste')+'</form>');
-      if(book?.start&&book.start>e.today()) $('book-item').dataset.start=book.start;
+      if(!book) return;
+      const recognized=task==='book-recognized'?scannedItems(book,selectedBookPage(book))[Number(id)]:{};
+      if(recognized) editBookItem(book,recognized);
     }
     if(task==='offer-filter'){
       offerStore=id;
@@ -634,9 +671,19 @@ document.addEventListener('click',async event=>{
   } catch(error){toast(error.message);}
 });
 $('account').addEventListener('click',account);
+main.addEventListener('click',event=>{
+  if(!event.target.matches('.brochure-paper img')) return;
+  const book=currentBrochure();
+  if(!book) return;
+  const bounds=event.target.getBoundingClientRect();
+  const match=closestBrochureItem(scannedItems(book,selectedBookPage(book)),(event.clientX-bounds.left)/bounds.width*100,(event.clientY-bounds.top)/bounds.height*100);
+  if(match) editBookItem(book,match);
+  else toast(scansLoaded?'An dieser Stelle ist kein Produkt erkannt.':'Produkterkennung wird noch geladen.');
+});
 main.addEventListener('error',event=>{
   if(event.target.matches('.offer-visual img, .produce-icon img')) event.target.remove();
   if(event.target.matches('.brochure-paper img')){
+    if(event.target.hasAttribute('srcset')) {event.target.removeAttribute('srcset');return;}
     const sheet=event.target.closest('.brochure-sheet');
     event.target.parentElement.hidden=true;
     sheet.querySelector('.brochure-image-error').hidden=false;
@@ -737,7 +784,13 @@ dialog.addEventListener('submit',async event=>{
     if(form.id==='voice-form') add(data.name);
     if(form.id==='book-item'){
       if(!data.name.trim()) throw Error('Bitte gib einen Artikelnamen ein.');
-      add(data.name,{store:form.dataset.store,quantity:Number(data.quantity),unit:data.unit,price:data.price?Number(data.price):null,availableFrom:form.dataset.start});
+      const book=currentBrochure();
+      const offer=book&&bookOffer(form.dataset.offerId,book);
+      const associated=offer&&e.normalize(data.name)===e.normalize(offer.name);
+      add(data.name,{store:form.dataset.store,quantity:Number(data.quantity),unit:data.unit,price:data.price?Number(data.price):null,availableFrom:form.dataset.start,
+        ...(associated?{offerId:offer.id,offerImage:offer.image,offerEdition:offer.edition}:{}),
+        estimate:associated?Boolean(offer.priceUnverified||offer.condition):form.dataset.origin==='scan'&&Boolean(data.price)});
+
     }
     if(form.id==='plan-form'){
       const s=settings();
@@ -798,6 +851,10 @@ render();
 async function loadBrochures(){
   brochures=await fetch('./brochures.json',{cache:'no-store'}).then(response=>response.ok?response.json():[]).then(rows=>Array.isArray(rows)?rows:[]).catch(()=>[]);
   brochuresLoaded=true;
+  render();
+  const lookup=await fetch('./brochure-ocr.json',{cache:'no-store'}).then(response=>response.ok?response.json():null).catch(()=>null);
+  brochureScans=lookup?.revision===1&&lookup.pages?lookup.pages:{};
+  scansLoaded=true;
   render();
 }
 void loadBrochures();

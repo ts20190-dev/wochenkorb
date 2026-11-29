@@ -38,7 +38,7 @@ export function parseLidlBook(data,region) {
       const code=String(flyer.products[link.id]?.productId??link.productDetails?.productId??link.id);
       return hotspot(link,ids.get(code));
     }).filter(Boolean);
-    return page(item.image,item.number,{width:item.width,height:item.height,hotspots});
+    return page(item.image,item.number,{width:item.width,height:item.height,scanImage:brochureImage(item.zoom),hotspots});
   }).filter(Boolean);
   return {id:'lidl:'+flyer.id,store:'Lidl',marketId:lidlMarket,region,title:'Lidl Dinkelsbühl',start:flyer.offerStartDate,end:flyer.offerEndDate,source:brochureSource(flyer.flyerUrlAbsolute),pages};
 }
@@ -63,7 +63,7 @@ export function parseSuedBook(spreads,source,now=today) {
   const pages=rows.map(row=>{
     const file=row.images?.at1600??row.images?.at1200;
     if(!file) return null;
-    return page(new URL(file,source).href,row.number,{text:row.text?.replace(/\s+/g,' ').slice(0,5000)??''});
+    return page(new URL(file,source).href,row.number,{scanImage:row.images.at2400?brochureImage(new URL(row.images.at2400,source).href):'',text:row.text?.replace(/\s+/g,' ').slice(0,5000)??''});
   }).filter(Boolean);
   return {id:'aldi-sued:'+new URL(source).pathname,store:'Aldi',edition:'Süd',title:'ALDI Süd · Wochenprospekt',source:brochureSource(source),start,end,pages};
 }
@@ -76,14 +76,16 @@ async function edekaPageExists(base,number) {
 async function loadEdeka(id,marketId,title,region) {
   const base='https://blaetterkatalog.edeka.de/NORDBAYERN/'+id+'/';
   if(!await edekaPageExists(base,1)) throw Error('EDEKA-Prospekt nicht erreichbar');
+  const cover=await fetch(base+'blaetterkatalog/large/bk_1.jpg',{method:'HEAD',signal:AbortSignal.timeout(9000)}).catch(()=>null);
+  const revision=cover?.ok?(cover.headers.get('etag')||cover.headers.get('last-modified')||''):'';
   let left=1,right=160;
   while(left<right){
     const middle=Math.ceil((left+right)/2);
     if(await edekaPageExists(base,middle)) left=middle;
     else right=middle-1;
   }
-  const pages=Array.from({length:left},(_,i)=>page(base+'blaetterkatalog/normal/bk_'+(i+1)+'.jpg',i+1));
-  return [{id:'edeka:'+id,store:'Edeka',marketId,region,title,source:base+'index.html',pages}];
+  const pages=Array.from({length:left},(_,i)=>page(base+'blaetterkatalog/normal/bk_'+(i+1)+'.jpg',i+1,{scanImage:base+'blaetterkatalog/large/bk_'+(i+1)+'.jpg'}));
+  return [{id:'edeka:'+id,store:'Edeka',marketId,region,title,revision,source:base+'index.html',pages}];
 }
 
 async function run() {
