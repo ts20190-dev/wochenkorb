@@ -114,12 +114,11 @@ async function run() {
     const catalogs=await Promise.allSettled(related.map(item=>get(lidlEndpoint(item.slug),'json').then(data=>parseLidl(data,region))));
     return [...rows,...catalogs.flatMap(result=>result.status==='fulfilled'?result.value:[])];
   }]);
-  let previous=[];
-  try {
-    previous=process.env.RETAILER_PREVIOUS_URL
-      ? await get(process.env.RETAILER_PREVIOUS_URL,'json')
-      : JSON.parse(await readFile(output,'utf8'));
-  } catch { /* No snapshot on the first run. */ }
+  const snapshots=await Promise.allSettled([
+    readFile(output,'utf8').then(JSON.parse),
+    process.env.RETAILER_PREVIOUS_URL?get(process.env.RETAILER_PREVIOUS_URL,'json'):Promise.resolve([])
+  ]);
+  const previous=snapshots.flatMap(result=>result.status==='fulfilled'&&Array.isArray(result.value)?result.value:[]);
   const responses=await Promise.allSettled(tasks.map(async ([key,load])=>{
     const rows=await load();
     if(!rows.length) throw Error('Keine strukturierten Angebote gefunden');
