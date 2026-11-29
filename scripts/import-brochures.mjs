@@ -1,6 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {brochureImage,brochureSource,matchesBrochure} from '../app/brochures.js';
+import {offerImageURL} from '../app/offer-images.js';
 import {normalize} from '../app/engine.js';
 import {lidlLatest,parseLidl,lidlEndpoint} from './import-retailers.mjs';
 
@@ -26,10 +27,52 @@ function page(image,number,extras={}) {
 }
 function hotspot(link,offerId) {
   const {left,top,width,height}=link;
-  if(!offerId||![left,top,width,height].every(Number.isFinite)) return null;
+  if(!offerId||![left,top,width,height].every(Number.isFinite)||width<=0||height<=0) return null;
   const x=left+width/2,y=top+height/2;
   return x>=0&&x<=100&&y>=0&&y<=100?{x,y,width,height,offerId}:null;
 }
+const title=value=>typeof value==='string'?value.replace(/\s+/g,' ').trim().slice(0,100):'';
+const lidlSpellings={
+  Aepfel:'Äpfel',Erdnuesse:'Erdnüsse',Walnuesse:'Walnüsse',Haehnchen:'Hähnchen',Moevenpick:'Mövenpick',
+  Olivenoel:'Olivenöl',loeslich:'löslich',Nuesse:'Nüsse',Fruechte:'Früchte',Nussoel:'Nussöl',
+  Kaese:'Käse',Bergbauernkaese:'Bergbauernkäse',Frischkaese:'Frischkäse',Weisskaese:'Weißkäse',
+  Schmelzkaesescheiben:'Schmelzkäsescheiben',Kaesespezialitaeten:'Käsespezialitäten',Gefuellte:'Gefüllte'
+};
+function lidlRecipeProduct(link){
+  if(link.displayType!=='recipe'||typeof link.url!=='string') return null;
+  let url;
+  try {url=new URL(link.url);} catch {return null;}
+  if(url.origin!=='https://rezepte.lidl.de') return null;
+  if(!(url.pathname==='/alle-rezepte'&&url.searchParams.get('q'))&&!/^\/zutaten\/[a-z-]+$/.test(url.pathname)) return null;
+  const marker=hotspot(link,'recipe');
+  const name=title((url.searchParams.get('utm_content')??'').split('_').map(word=>lidlSpellings[word]??word).join(' '));
+  if(!marker||!name||!/[\p{L}]{3}/u.test(name)) return null;
+  const {x,y,width,height}=marker;
+  return {name,x,y,width,height};
+}
+
+export function parseSuedProducts(entries,bookStart,bookEnd){
+  if(!Array.isArray(entries)) throw Error('Ungültige ALDI-Produktdaten');
+  const result=[];
+  for(const entry of entries){
+    if(entry.type!=='product'||!entry.clickable||!Array.isArray(entry.products)) continue;
+    const {left,top,width,height}=entry.position??{};
+    if(![left,top,width,height].every(Number.isFinite)||left<0||top<0||width<=0||height<=0||left+width>1.005||top+height>1.005) continue;
+    const products=entry.products.filter(product=>title(product.title)&&!product.removedFromFeed&&
+      typeof product.price==='string'&&/^\d+(?:[.,]\d{1,2})?$/.test(product.price.trim()));
+    products.forEach((product,i)=>{
+      const match=typeof product.customLabel1==='string'&&product.customLabel1.match(/^\s*(\d{1,2}\.\d{1,2}\.)\s*$/);
+      const date=match&&bookStart?closestDate(match[1],bookStart):'';
+      const availableFrom=date>=bookStart&&(!bookEnd||date<=bookEnd)?date:'';
+      const image=offerImageURL('Aldi',product.photoSharingUrl);
+      // Publitas includes reference prices for some promotions. Leave the list price open unless the printed price is detected.
+      result.push({name:title(product.title),x:(left+width*(i+.5)/products.length)*100,y:(top+height/2)*100,
+        width:width/products.length*100,height:height*100,...(image?{image}:{}),...(availableFrom?{availableFrom}:{})});
+    });
+  }
+  return result;
+}
+
 export function parseLidlBook(data,region) {
   const flyer=data.flyer;
   const ids=new Map(parseLidl(data,region).map(row=>[row.sourceProductId,row.id]));
@@ -38,7 +81,7 @@ export function parseLidlBook(data,region) {
       const code=String(flyer.products[link.id]?.productId??link.productDetails?.productId??link.id);
       return hotspot(link,ids.get(code));
     }).filter(Boolean);
-    return page(item.image,item.number,{width:item.width,height:item.height,scanImage:brochureImage(item.zoom),hotspots});
+    return page(item.image,item.number,{width:item.width,height:item.height,scanImage:brochureImage(item.zoom),hotspots,products:(item.links??[]).map(lidlRecipeProduct).filter(Boolean)});
   }).filter(Boolean);
   return {id:'lidl:'+flyer.id,store:'Lidl',marketId:lidlMarket,region,title:'Lidl Dinkelsbühl',start:flyer.offerStartDate,end:flyer.offerEndDate,source:brochureSource(flyer.flyerUrlAbsolute),pages};
 }
@@ -67,6 +110,20 @@ export function parseSuedBook(spreads,source,now=today) {
   }).filter(Boolean);
   return {id:'aldi-sued:'+new URL(source).pathname,store:'Aldi',edition:'Süd',title:'ALDI Süd · Wochenprospekt',source:brochureSource(source),start,end,pages};
 }
+async function loadSuedBook(source){
+  const book=parseSuedBook(await get(source+'/spreads.json','json'),source);
+  for(let i=0;i<book.pages.length;i+=6){
+    await Promise.all(book.pages.slice(i,i+6).map(async page=>{
+      try {
+        const rows=await get(source+'/page/'+page.number+'/hotspots_data.json','json');
+        page.products=parseSuedProducts(rows,book.start,book.end);
+      } catch { /* Keep the page and let the published metadata or OCR cover it. */ }
+    }));
+  }
+  console.log(book.title+' '+book.start+': '+book.pages.reduce((sum,page)=>sum+(page.products?.length??0),0)+' verlinkte Artikel');
+  return book;
+}
+
 async function edekaPageExists(base,number) {
   const response=await fetch(base+'blaetterkatalog/normal/bk_'+number+'.jpg',{method:'HEAD',signal:AbortSignal.timeout(9000)});
   if(response.ok) return response.headers.get('content-type')?.startsWith('image/')??false;
@@ -106,7 +163,7 @@ async function run() {
     ['Süd',async()=>{
       const html=await get(suedIndex);
       const sources=[...new Set([...html.matchAll(/https:\/\/prospekt\.aldi-sued\.de\/kw\d{1,2}-\d{2}-[a-z-]+/gi)].map(match=>match[0]))].slice(0,2);
-      const books=await Promise.allSettled(sources.map(async source=>parseSuedBook(await get(source+'/spreads.json','json'),source)));
+      const books=await Promise.allSettled(sources.map(loadSuedBook));
       return books.flatMap(result=>result.status==='fulfilled'?[result.value]:[]);
     }],
     ...edekaMarkets.map(([id,marketId,title])=>[marketId,()=>loadEdeka(id,marketId,title,localRegion)])
@@ -121,8 +178,11 @@ async function run() {
     if(!books.length) throw Error('Keine Prospektseiten');
     console.log(key+': '+books.map(book=>book.pages.length).join(', ')+' Seiten');
     return books.map(book=>{
+      const oldPageProducts=new Map(previous.find(item=>item.id===book.id&&item.pages.some(page=>page.products))?.pages
+        .filter(page=>Array.isArray(page.products)).map(page=>[page.image,page.products]));
       const candidates=aldiOffers.filter(offer=>matchesBrochure(offer,book));
       const pages=book.pages.map(({text,...p})=>{
+        if(!p.products&&oldPageProducts.has(p.image)) p.products=oldPageProducts.get(p.image);
         if(!text) return p;
         const words=' '+normalize(text)+' ';
         const relatedIds=candidates.filter(offer=>{

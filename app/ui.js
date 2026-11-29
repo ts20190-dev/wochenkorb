@@ -2,7 +2,7 @@ import * as db from './data.js';
 import * as e from './engine.js';
 import {marketDirectory,nearbyMarkets,searchMarkets,locate} from './markets.js';
 import {offerImageURL} from './offer-images.js';
-import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure,brochureScanKey,closestBrochureItem,brochureSwipeStep} from './brochures.js';
+import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure,brochureScanKey,closestBrochureItem,brochureSwipeStep,mergeFlyerProducts} from './brochures.js';
 import {recognize,barcodeFromImage,productName} from './capture.js';
 
 const $=id=>document.getElementById(id);
@@ -334,11 +334,14 @@ function brochureShelf(available){
 function pageProducts(book,page) {
   const offersById=new Map(regionalOffers().filter(o=>o.end>=e.today()&&matchesBrochure(o,book)).map(o=>[o.id,o]));
   const mapped=(page.hotspots??[]).filter(spot=>offersById.has(spot.offerId)&&
-    [spot.x,spot.y].every(value=>Number.isFinite(value)&&value>=0&&value<=100));
-  const recognized=scannedItems(book,page).filter(item=>!mapped.some(spot=>
-    spot.offerId===item.offerId&&Math.hypot(spot.x-item.x,spot.y-item.y)<14));
-  const positioned=[...mapped,...recognized];
-  const related=(page.relatedIds??[]).filter(offerId=>offersById.has(offerId)&&!positioned.some(item=>item.offerId===offerId)).map(offerId=>({offerId}));
+    [spot.x,spot.y].every(value=>Number.isFinite(value)&&value>=0&&value<=100))
+    .map(spot=>({...spot,name:offersById.get(spot.offerId).name}));
+  const native=(page.products??[]).filter(item=>typeof item.name==='string'&&item.name.trim()&&
+    [item.x,item.y].every(value=>Number.isFinite(value)&&value>=0&&value<=100));
+  const official=mergeFlyerProducts(mapped,native);
+  const positioned=mergeFlyerProducts(official,scannedItems(book,page));
+  const related=(page.relatedIds??[]).filter(offerId=>offersById.has(offerId)&&!positioned.some(item=>
+    item.offerId===offerId||e.normalize(item.name)===e.normalize(offersById.get(offerId).name))).map(offerId=>({offerId}));
   return [...positioned,...related].map(item=>{
     const offer=offersById.get(item.offerId);
     return {...item,offer,name:offer?.name??item.name,price:offer?.price??item.price,
@@ -356,8 +359,9 @@ function addBookProduct(book,product,trigger){
   const fromPanel=Boolean(trigger?.closest('#flyer-product-panel'));
   const keepFocus=trigger?.matches(':focus-visible');
   const {offer,price,quantity,unit}=product;
-  const result=add(product.name,{store:book.store,quantity,unit,price:price??null,availableFrom:offer?.start??book.start,
-    ...(offer?{offerId:offer.id,offerImage:offer.image,offerEdition:offer.edition}:{}),
+  const result=add(product.name,{store:book.store,quantity,unit,price:price??null,availableFrom:product.availableFrom??offer?.start??book.start,
+    ...(offer?{offerId:offer.id,offerEdition:offer.edition}:{}),
+    offerImage:offerImageURL(book.store,offer?.image??product.image),
     estimate:price!=null&&(!offer||Boolean(offer.priceUnverified||offer.condition))},{announce:false});
   if(!result) return;
   if(fromPanel){
@@ -419,7 +423,7 @@ function brochuresPage(){
 function flyerProductPanel(book){
   const source=brochureSource(book.source);
   const tiles=flyerProducts(book,selectedBookPage(book)).map((product,i)=>{
-    const picture=offerImageURL(book.store,product.offer?.image);
+    const picture=offerImageURL(book.store,product.offer?.image??product.image);
     const visual=picture?'<span class="offer-visual" aria-hidden="true"><span>'+productIcon(product.name)+'</span><img src="'+esc(picture)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>':'';
     const info='<span class="flyer-product-info"><strong>'+esc(product.name)+'</strong>'
       +(product.price!=null?'<small>'+(!product.offer||product.offer.priceUnverified?'ca. ':'')+euro(product.price)+'</small>':'')+'</span>';

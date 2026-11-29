@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {brochureImage,brochurePageIndex,matchesBrochure,brochureSwipeStep} from '../app/brochures.js';
-import {parseLidlBook,parseSuedBook} from '../scripts/import-brochures.mjs';
+import {brochureImage,brochurePageIndex,matchesBrochure,brochureSwipeStep,mergeFlyerProducts} from '../app/brochures.js';
+import {parseLidlBook,parseSuedBook,parseSuedProducts} from '../scripts/import-brochures.mjs';
 import {parseLidl} from '../scripts/import-retailers.mjs';
 
 test('Lidl-Markierung liegt im Original und verwendet dieselbe Artikel-ID wie die Liste',()=>{
@@ -13,11 +13,14 @@ test('Lidl-Markierung liegt im Original und verwendet dieselbe Artikel-ID wie di
     products:{link:product},
     pages:[{number:1,image:'https://imgproxy.leaflets.schwarz/page.jpg',links:[
       {id:'link',left:20,top:30,width:10,height:20},
-      {id:'missing',left:20,top:30,width:10,height:20}
+      {id:'missing',left:20,top:30,width:10,height:20},
+      {id:'recipe',displayType:'recipe',left:45,top:40,width:20,height:10,
+        url:'https://rezepte.lidl.de/alle-rezepte?q=Cherrytomaten&utm_content=Dattelcherrytomaten'}
     ]}]
   }};
   const book=parseLidlBook(data,'01234');
   assert.deepEqual(book.pages[0].hotspots,[{x:25,y:40,width:10,height:20,offerId:parseLidl(data,'01234')[0].id}]);
+  assert.deepEqual(book.pages[0].products,[{name:'Dattelcherrytomaten',x:55,y:45,width:20,height:10}]);
   assert.equal(brochurePageIndex(-5,10),0);
   assert.equal(brochurePageIndex(15,10),9);
 });
@@ -77,4 +80,21 @@ test('Prospekte blättern nur bei einem deutlichen horizontalen Wischen',()=>{
   assert.equal(brochureSwipeStep(-36,4,310,390),0);
   assert.equal(brochureSwipeStep(-91,105,225,390),0);
   assert.equal(brochureSwipeStep(0,1,35,390),0);
+});
+
+test('ALDI übernimmt Artikelpositionen und führt OCR-Treffer am selben Produkt zusammen',()=>{
+  const row={type:'product',clickable:true,position:{left:.1,top:.2,width:.4,height:.2},products:[
+    {title:'Spitzpaprika rot',price:'2.99',customLabel1:'3.12.',photoSharingUrl:'https://aldi-assets.publitas.com/paprika.png'},
+    {title:'Serviervorschlag für die Feiertage',price:''}
+  ]};
+  const [product]=parseSuedProducts([row],'2026-11-30','2026-12-05');
+  assert.equal(product.name,'Spitzpaprika rot');
+  assert.equal(Math.round(product.x),30);
+  assert.equal(product.availableFrom,'2026-12-03');
+  assert.equal(product.price,undefined);
+  assert.equal(product.image,'https://aldi-assets.publitas.com/paprika.png');
+  const merged=mergeFlyerProducts([product],[{name:'Spitzpaprika',x:30,y:31,price:1.99},{name:'Spitzpaprika',x:70,y:70}]);
+  assert.equal(merged.length,2);
+  assert.equal(merged[0].price,1.99);
+  assert.equal(merged[0].width,40);
 });

@@ -1,3 +1,5 @@
+import {normalize} from './engine.js';
+
 const imageHosts=new Set(['imgproxy.leaflets.schwarz','assets.leaflets.schwarz','ipaper.ipapercms.dk','prospekt.aldi-sued.de','view.publitas.com','blaetterkatalog.edeka.de']);
 const sourceHosts=new Set(['www.lidl.de','www.aldi-nord.de','magazine.aldi-nord.de','prospekt.aldi-sued.de','blaetterkatalog.edeka.de','www.edeka.de']);
 
@@ -39,4 +41,22 @@ export function brochureSwipeStep(dx,dy,duration,width) {
   const quickFlick=duration<220&&distance>=28&&distance/Math.max(1,duration)>=.35;
   if(distance<Math.abs(dy)*1.25||(distance<threshold&&!quickFlick)) return 0;
   return dx<0?1:-1;
+}
+
+export function sameFlyerProduct(a,b) {
+  if(a.offerId&&a.offerId===b.offerId) return true;
+  const fold=name=>normalize(name??'').replace(/ /g,'');
+  const left=fold(a.name),right=fold(b.name);
+  return left===right&&Boolean(left) ||
+    Math.min(left.length,right.length)>=5&&(left.includes(right)||right.includes(left));
+}
+
+export function mergeFlyerProducts(official,recognized) {
+  const products=official.map(product=>({...product}));
+  for(const item of recognized){
+    const matching=products.find(product=>Math.hypot(product.x-item.x,product.y-item.y)<16&&sameFlyerProduct(product,item));
+    if(!matching){products.push(item);continue;}
+    if(matching.price==null&&!matching.offerId&&Number.isFinite(item.price)) matching.price=item.price;
+  }
+  return products;
 }
