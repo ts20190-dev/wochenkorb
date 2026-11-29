@@ -33,6 +33,16 @@ Im Browser `http://localhost:8000` öffnen. `npm run build` erzeugt die statisch
 
 Der Betrieb ist für die kostenlosen Kontingente der Dienste ausgelegt. Quoten, Verfügbarkeit von E-Mail-Zustellung und Konditionen der Angebotsquelle hängen vom jeweiligen Anbieter ab.
 
+## Anmeldung mit Google und Apple
+
+Unter **Familie → Anmelden** erscheinen die beiden Anbieter. Wochenkorb schaltet die jeweiligen Schaltflächen frei, sobald der Anbieter im Supabase-Projekt aktiviert ist. Google und Apple laufen über denselben Familienbeitritt wie die E-Mail-Anmeldung.
+
+1. Bei [Supabase URL Configuration](https://supabase.com/dashboard/project/_/auth/url-configuration) die vollständige HTTPS-Adresse der PWA einschließlich Unterpfad als Site URL und erlaubte Rücksprungadresse eintragen.
+2. Bei [Google Auth Platform](https://console.cloud.google.com/auth/clients) einen OAuth-Client vom Typ **Webanwendung** einrichten. Die Herkunft der PWA ohne Unterpfad als autorisierte JavaScript-Herkunft eintragen. Die Callback-Adresse aus [Supabase Providers](https://supabase.com/dashboard/project/_/auth/providers) als autorisierte Weiterleitungs-URI hinzufügen. Client-ID und Client-Secret dort beim Anbieter Google hinterlegen und Google aktivieren. Bei einer Testkonfiguration müssen die vorgesehenen Google-Konten zur Testgruppe gehören.
+3. Für Apple ist ein Konto im Apple Developer Program erforderlich. In [Apple Developer](https://developer.apple.com/account/resources/identifiers/list/serviceId) eine App ID mit aktivierter Apple-Anmeldung, eine verknüpfte Services ID für die Web-Anmeldung und einen Signierschlüssel einrichten. Die Supabase-Domain und die Callback-Adresse der Anleitung folgend registrieren. Anschließend Services ID und das daraus erstellte Client-Secret in Supabase unter Apple eintragen. Das Secret für Web-OAuth muss vor Ablauf erneuert werden. [Supabase-Anleitung für Apple](https://supabase.com/docs/guides/auth/social-login/auth-apple#configuration-web-oauth)
+
+Client-Secrets gehören ausschließlich in Supabase. Wer ein vorhandenes Familienkonto über Apple verwenden möchte, sollte bei Apple dieselbe E-Mail-Adresse freigeben. Mit **E-Mail-Adresse verbergen** kann ein separates Wochenkorb-Konto entstehen.
+
 ## Dokumentation
 
 - [Anforderungen](docs/anforderungen.md)

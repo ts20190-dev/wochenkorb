@@ -173,3 +173,8 @@ dialog.flyer-detail{
   .plan-day{align-items:start;flex-direction:column;gap:8px}
   .plan-day-actions button{font-size:.85rem;padding-inline:.65rem}
 }
+
+.social-auth{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.social-auth button:disabled{opacity:.56;cursor:default}
+.social-auth p{grid-column:1/-1;font-size:.9rem}
+.social-auth p:empty{display:none}

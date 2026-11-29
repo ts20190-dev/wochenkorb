@@ -112,8 +112,29 @@ async function flush() {
   finally { saving=false; notify(); }
 }
 const authReturn = () => new URL('./', location.href).href;
+const socialProviders=['google','apple'];
+export async function socialLoginOptions() {
+  if(!configured) return {};
+  const response=await fetch(new URL('auth/v1/settings',config.url.endsWith('/')?config.url:config.url+'/'),{
+    headers:{apikey:config.key},signal:AbortSignal.timeout(7500)
+  });
+  if(!response.ok) throw Error('Anmeldeanbieter konnten nicht geprüft werden.');
+  const {external}=await response.json();
+  return Object.fromEntries(socialProviders.map(provider=>[provider,external?.[provider]===true]));
+}
+
+export async function loginWithProvider(provider) {
+  if(!socialProviders.includes(provider)) throw Error('Unbekannter Anmeldeanbieter.');
+  const db=await client();
+  const {error}=await db.auth.signInWithOAuth({provider,options:{redirectTo:authReturn()}});
+  if(error) throw Error(authMessage(error));
+}
+
 export function authMessage(error) {
   const code=error?.code;
+  if(code==='access_denied'||code==='user_cancelled_authorize') return 'Die Anmeldung wurde abgebrochen. Du kannst es erneut versuchen.';
+  if(code==='unsupported_provider'||code==='provider_disabled') return 'Dieser Anmeldeanbieter ist für Wochenkorb noch nicht aktiviert.';
+  if(code==='identity_already_exists') return 'Dieses Konto ist bereits mit einer anderen Anmeldung verbunden. Nutze deine bisherige Anmeldemethode.';
   if(code==='invalid_credentials') return 'E-Mail oder Passwort stimmt nicht. Wenn du dich gerade registriert hast, bestätige zuerst die E-Mail.';
   if(code==='email_not_confirmed') return 'Bitte bestätige zuerst deine E-Mail-Adresse.';
   if(code==='over_email_send_rate_limit'||code==='over_request_rate_limit') return 'Bitte warte eine Minute, bevor du erneut eine E-Mail anforderst.';
@@ -207,10 +228,14 @@ export async function marketOffers() {
 }
 export function initialize() {
   if(configOk && navigator.onLine) {
-    const callback=new URLSearchParams(location.hash.slice(1));
-    if(callback.has('error_code')) {
-      authFeedback=authMessage({code:callback.get('error_code')});
-      history.replaceState(null,'',location.pathname+location.search+'#heute');
+    const fragment=new URLSearchParams(location.hash.slice(1));
+    const query=new URLSearchParams(location.search);
+    const callback=fragment.has('error')||fragment.has('error_code')?fragment:query;
+    if(callback.has('error')||callback.has('error_code')) {
+      authFeedback=authMessage({code:callback.get('error_code')||callback.get('error')});
+      for(const key of ['error','error_code','error_description']) query.delete(key);
+      const search=query.toString();
+      history.replaceState(null,'',location.pathname+(search?'?'+search:''));
     }
     void restore().catch(()=>{status='Anmeldung derzeit nicht erreichbar';notify();});
   }

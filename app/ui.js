@@ -59,7 +59,11 @@ let offers=[];
 const startParams=new URLSearchParams(location.hash.split('?')[1]??'');
 const requestedZip=startParams.get('plz')??'';
 const inviteStorageKey='wk:pending-invite';
-const inviteAuthCallback=new URLSearchParams(location.hash.slice(1)).has('access_token');
+const authCallbackParams=new URLSearchParams(location.hash.slice(1));
+const inviteAuthCallback=authCallbackParams.has('access_token')||new URLSearchParams(location.search).has('code');
+const socialReturnKey='wk:social-return';
+let socialReturn=inviteAuthCallback&&sessionStorage.getItem(socialReturnKey)==='1';
+let pendingSocialOptions;
 const validInvite=code=>typeof code==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code);
 let pendingInvite=localStorage.getItem(inviteStorageKey)??'';
 function receiveInvite(){
@@ -572,6 +576,29 @@ const field=(title,name,value='',type='text',attrs='')=>'<label>'+title+'<input 
 const select=(title,name,values,value)=>'<label>'+title+'<select name="'+name+'">'+options(values,value)+'</select></label>';
 const button=label=>'<button class="primary">'+label+'</button>';
 const numeric='min="1" max="100000" step="any" required';
+const providers=[['google','Google'],['apple','Apple']];
+function socialButtons(){
+  if(!db.configured) return '';
+  return '<div class="social-auth" data-social-auth aria-label="Anmeldung über Google oder Apple">'
+    +providers.map(([provider,label])=>action('Mit '+label+' anmelden','auth-social',provider,'soft',true)).join('')
+    +'<p class="muted" data-social-status role="status">Anmeldeoptionen werden geprüft …</p></div>';
+}
+async function loadSocialButtons(container){
+  if(!container) return;
+  const status=container.querySelector('[data-social-status]');
+  try {
+    pendingSocialOptions??=db.socialLoginOptions().finally(()=>{pendingSocialOptions=undefined;});
+    const options=await pendingSocialOptions;
+    if(!container.isConnected) return;
+    for(const button of container.querySelectorAll('[data-action="auth-social"]')){
+      button.disabled=!options[button.dataset.id];
+    }
+    const unavailable=providers.filter(([provider])=>!options[provider]).map(([,label])=>label);
+    status.textContent=unavailable.length?unavailable.join(' und ')+' '+(unavailable.length>1?'sind':'ist')+' für Wochenkorb noch nicht aktiviert.':'';
+  } catch {
+    if(container.isConnected) status.textContent='Google und Apple sind gerade nicht erreichbar. Die Anmeldung per E-Mail steht zur Verfügung.';
+  }
+}
 function authForm(mode='login',email='') {
   const registering=mode==='signup';
   const waiting=mode==='waiting';
@@ -584,7 +611,9 @@ function authForm(mode='login',email='') {
   const password=resetting?'':field('Passwort','password','','password',registering?'required minlength="8" autocomplete="new-password"':'required autocomplete="current-password"');
   const alt=registering||resetting?action('Zur Anmeldung','auth-login',email):action('Konto erstellen','auth-signup',email)+action('Passwort vergessen','auth-reset',email);
   modal(title,'<form id="auth-form" data-mode="'+mode+'">'+field('E-Mail','email',email,'email','required autocomplete="email" autocapitalize="none"')
-    +password+button(resetting?'Link anfordern':title)+'<p id="auth-status" role="status"></p><div class="actions">'+alt+'</div></form>');
+    +password+button(resetting?'Link anfordern':title)+'<p id="auth-status" role="status"></p><div class="actions">'+alt+'</div></form>'
+    +(resetting?'':socialButtons()));
+  void loadSocialButtons(dialog.querySelector('[data-social-auth]'));
 }
 function recoveryForm() {
   modal('Neues Passwort','<form id="new-password">'+field('Neues Passwort','password','','password','required minlength="8" autocomplete="new-password"')+button('Passwort speichern')+'<p id="auth-status" role="status"></p></form>');
@@ -860,6 +889,20 @@ document.addEventListener('click',async event=>{
     }
     if(['auth-login','auth-signup','auth-reset'].includes(task)){
       authForm(task.slice(5),dialog.querySelector('input[name="email"]')?.value||id);
+    }
+    if(task==='auth-social'){
+      const status=$('auth-status');
+      const controls=Array.from(el.closest('[data-social-auth]').querySelectorAll('button'));
+      const disabled=controls.map(button=>button.disabled);
+      controls.forEach(button=>{button.disabled=true;});
+      sessionStorage.setItem(socialReturnKey,'1');
+      if(status) status.textContent='Du wirst zur Anmeldung weitergeleitet …';
+      try {await db.loginWithProvider(id);}
+      catch(error){
+        sessionStorage.removeItem(socialReturnKey);
+        if(status) status.textContent=error.message;
+        controls.forEach((button,i)=>{button.disabled=disabled[i];});
+      }
     }
     if(task==='auth-resend'){
       el.disabled=true;
@@ -1293,6 +1336,14 @@ dialog.addEventListener('submit',async event=>{
   finally {if(submitter) submitter.disabled=false;}
 });
 $('logo').innerHTML=icon('basket');
+window.addEventListener('pageshow',event=>{
+  if(!event.persisted||!dialog.open) return;
+  const social=dialog.querySelector('[data-social-auth]');
+  if(!social) return;
+  sessionStorage.removeItem(socialReturnKey);
+  if($('auth-status')) $('auth-status').textContent='';
+  void loadSocialButtons(social);
+});
 window.addEventListener('hashchange',()=>{receiveInvite();document.activeElement?.blur();render();window.scrollTo(0,0);});
 main.addEventListener('submit',async event=>{
   if(event.target.id!=='accept-invite') return;
@@ -1310,13 +1361,19 @@ main.addEventListener('submit',async event=>{
   }finally{submitter.disabled=false;}
 });
 db.subscribe(()=>{
-  if(inviteAuthCallback&&pendingInvite&&db.me()&&!db.familyId()&&!db.recovering()&&!location.hash){
-    history.replaceState(null,'',location.pathname+location.search+'#einladung');
-  }
+  const inviteReturn=inviteAuthCallback&&pendingInvite&&db.me()&&!db.familyId()&&!db.recovering()&&!location.hash;
+  if(inviteReturn) history.replaceState(null,'',location.pathname+location.search+'#einladung');
   render();
   if(db.recovering()&&db.me()&&!$('new-password')) recoveryForm();
   const feedback=db.takeAuthFeedback();
-  if(feedback) {authForm();$('auth-status').textContent=feedback;}
+  if(feedback){
+    socialReturn=false;sessionStorage.removeItem(socialReturnKey);
+    if(pendingInvite) history.replaceState(null,'',location.pathname+location.search+'#einladung');
+    render();authForm();$('auth-status').textContent=feedback;
+  }else if(socialReturn&&db.me()){
+    socialReturn=false;sessionStorage.removeItem(socialReturnKey);
+    if(!pendingInvite&&!db.familyId()) account();
+  }
 });
 db.initialize();
 render();
