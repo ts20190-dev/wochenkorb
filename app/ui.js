@@ -18,6 +18,8 @@ const paths={
   mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3"/>',
   scan:'<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 8v8m4-8v8m4-8v8"/>',
   check:'<path d="m5 12 4 4L19 6"/>',plus:'<path d="M12 5v14M5 12h14"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  zoom:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4M8 10.5h5m-2.5-2.5v5"/>',
+  unzoom:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4M8 10.5h5"/>',
   pages:'<rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   spark:'<path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/>'
 };
@@ -59,6 +61,7 @@ let brochureStore='';
 let brochureUndo=null;
 let brochureIndex=0;
 let flyerSwipe=null;
+let flyerZoomed=false;
 let suppressFlyerClick=false;
 let brochureScans={};
 let scansLoaded=false;
@@ -255,13 +258,12 @@ function goToFlyerPage(index,focus='') {
   const book=currentBrochure();
   if(!book) return;
   flyerSwipe=null;
+  flyerZoomed=false;
   brochureIndex=brochurePageIndex(index,book.pages.length);
   render();
   const sheet=$('brochure-sheet');
   const controls=$('flyer-controls');
   if(!sheet||!controls) return;
-  const hiddenTop=sheet.getBoundingClientRect().top-controls.getBoundingClientRect().bottom;
-  if(hiddenTop<0) window.scrollBy({top:hiddenTop,behavior:'instant'});
   if(focus){
     const target=controls.querySelector('[data-action="'+focus+'"]');
     (target&&!target.disabled?target:sheet).focus({preventScroll:true});
@@ -285,9 +287,11 @@ function flyerSlide(book,page,pins='',direction='current'){
   const image=brochureImage(page.image);
   const highResolution=brochureImage(page.scanImage);
   const responsiveImage=highResolution&&highResolution!==image?' srcset="'+esc(highResolution)+' 2x"':'';
-  const size=page.width>0&&page.height>0?' width="'+Number(page.width)+'" height="'+Number(page.height)+'"':'';
+  const hasSize=page.width>0&&page.height>0;
+  const size=hasSize?' width="'+Number(page.width)+'" height="'+Number(page.height)+'"':'';
+  const ratio=hasSize?' style="--flyer-ratio:'+Number(page.width)/Number(page.height)+'"':'';
   return '<div class="brochure-slide '+direction+'"'+(direction==='current'?'':' aria-hidden="true"')+'>'
-    +(image?'<div class="brochure-paper"><img data-page-image="'+esc(image)+'" src="'+esc(image)+'" alt="'
+    +(image?'<div class="brochure-paper"'+ratio+'><img data-page-image="'+esc(image)+'" src="'+esc(image)+'" alt="'
       +esc(book.title+' · Seite '+page.number)+'"'+size+responsiveImage+' fetchpriority="'+(direction==='current'?'high':'low')
       +'" decoding="async" draggable="false" referrerpolicy="no-referrer">'+pins+'</div>':'')
     +'<p class="brochure-image-error" '+(image?'hidden':'')+'>Das Seitenbild ist nicht verfügbar.</p></div>';
@@ -369,26 +373,26 @@ function brochureProductButton(product,i,inList,view,contents,style=''){
     +'" aria-disabled="'+inList+'" title="'+label+'">'+contents+'</button>';
 }
 
+function flyerImageFit(image){
+  if(image.naturalHeight>0) image.parentElement.style.setProperty('--flyer-ratio',image.naturalWidth/image.naturalHeight);
+}
+
+function flyerProducts(book,page){
+  const active=items().filter(row=>!row.done);
+  return pageProducts(book,page).map(product=>({...product,inList:Boolean(listProduct(product,book,active))}));
+}
+
 function brochuresPage(){
   const book=currentBrochure();
   if(!book) return brochureShelf(availableBrochures());
   const index=brochurePageIndex(brochureIndex,book.pages.length);
   const selected=selectedBookPage(book);
-  const source=brochureSource(book.source);
-  const active=items().filter(row=>!row.done);
-  const products=pageProducts(book,selected).map(product=>({...product,inList:Boolean(listProduct(product,book,active))}));
+  const products=flyerProducts(book,selected);
   const pins=products.map((product,i)=>{
     if(!Number.isFinite(product.x)||!Number.isFinite(product.y)) return '';
     const x=Math.min(95,Math.max(5,product.x)), y=Math.min(96,Math.max(4,product.y));
     return brochureProductButton(product,i,product.inList,'pin',icon(product.inList?'check':'plus'),
       ' style="left:'+x+'%;top:'+y+'%"');
-  }).join('');
-  const tiles=products.map((product,i)=>{
-    const picture=offerImageURL(book.store,product.offer?.image);
-    const visual=picture?'<span class="offer-visual" aria-hidden="true"><span>'+productIcon(product.name)+'</span><img src="'+esc(picture)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>':'';
-    const info='<span class="flyer-product-info"><strong>'+esc(product.name)+'</strong>'
-      +(product.price!=null?'<small>'+(!product.offer||product.offer.priceUnverified?'ca. ':'')+euro(product.price)+'</small>':'')+'</span>';
-    return brochureProductButton(product,i,product.inList,'product',visual+info+'<span class="flyer-product-icon">'+icon(product.inList?'check':'plus')+'</span>');
   }).join('');
   const previous=book.pages[index-1], next=book.pages[index+1];
   const pageButtons='<div class="brochure-controls" id="flyer-controls">'
@@ -396,16 +400,32 @@ function brochuresPage(){
     +'<button type="button" class="flyer-page-picker" data-action="book-pages" aria-haspopup="dialog" aria-label="Seite '+selected.number+' von '+book.pages.length+' · Seitenübersicht öffnen">'
     +icon('pages')+' <span>Seite '+selected.number+' / '+book.pages.length+'</span></button>'
     +'<button type="button" data-action="book-next" aria-label="Nächste Seite"'+(next?'':' disabled')+'>'+'Weiter</button></div>';
-  return '<div class="flyer-top">'+action('Alle Prospekte','book-close','','soft')+'<a class="flyer-list-link" href="#einkauf">'+icon('basket')+' Einkaufsliste</a></div>'
-    +'<div class="flyer-heading">'+head(esc(book.title),bookDates(book))+'</div>'
-    +'<div class="brochure-layout"><section class="brochure-reader">'+pageButtons
-    +'<div id="brochure-sheet" class="brochure-sheet" role="region" tabindex="0" aria-label="Prospektseite '+selected.number+' von '+book.pages.length+'">'
-    +'<div class="brochure-track">'+flyerSlide(book,previous,'','previous')+flyerSlide(book,selected,pins)+flyerSlide(book,next,'','next')+'</div></div></section>'
-    +'<section class="brochure-list"><h2>Artikel auf dieser Seite</h2>'
-    +(tiles?'<div class="flyer-products">'+tiles+'</div>':empty(scansLoaded?'Auf dieser Seite sind keine Artikel zur direkten Übernahme verfügbar.':'Artikel werden geladen …'))
-    +'<div class="flyer-tools">'+action('Artikel selbst eintragen','book-manual','','linkbtn')
-    +(source?'<a href="'+esc(source)+'" target="_blank" rel="noreferrer">Original beim Händler</a>':'')+'</div></section></div>';
+  const zoomLabel=flyerZoomed?'Ganze Seite anzeigen':'Vergrößern';
+  return '<section class="flyer-viewer" aria-labelledby="flyer-title"><div class="flyer-toolbar">'
+    +action('Prospekte','book-close','','soft')+'<h1 id="flyer-title" tabindex="-1">'+esc(book.title)+'</h1>'
+    +'<button type="button" class="icon" data-action="book-zoom" aria-pressed="'+flyerZoomed+'" aria-label="'
+    +zoomLabel+'" title="'+zoomLabel+'">'+icon(flyerZoomed?'unzoom':'zoom')+'</button>'
+    +'<a class="flyer-list-link" href="#einkauf" aria-label="Einkaufsliste">'+icon('basket')+'<span>Liste</span></a></div>'
+    +'<div id="brochure-sheet" class="brochure-sheet'+(flyerZoomed?' zoomed':'')+'" role="region" tabindex="0" aria-label="Prospektseite '+selected.number+' von '+book.pages.length+'">'
+    +'<div class="brochure-track">'+flyerSlide(book,previous,'','previous')+flyerSlide(book,selected,pins)+flyerSlide(book,next,'','next')+'</div></div>'
+    +'<div class="flyer-footer">'+pageButtons+action('Artikel','book-products','','soft')+'</div></section>';
 }
+
+function flyerProductPanel(book){
+  const source=brochureSource(book.source);
+  const tiles=flyerProducts(book,selectedBookPage(book)).map((product,i)=>{
+    const picture=offerImageURL(book.store,product.offer?.image);
+    const visual=picture?'<span class="offer-visual" aria-hidden="true"><span>'+productIcon(product.name)+'</span><img src="'+esc(picture)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>':'';
+    const info='<span class="flyer-product-info"><strong>'+esc(product.name)+'</strong>'
+      +(product.price!=null?'<small>'+(!product.offer||product.offer.priceUnverified?'ca. ':'')+euro(product.price)+'</small>':'')+'</span>';
+    return brochureProductButton(product,i,product.inList,'product',visual+info+'<span class="flyer-product-icon">'+icon(product.inList?'check':'plus')+'</span>');
+  }).join('');
+  return (tiles?'<div class="flyer-products">'+tiles+'</div>':empty(scansLoaded?
+    'Auf dieser Seite sind keine Artikel zur direkten Übernahme verfügbar.':'Artikel werden geladen …'))
+    +'<div class="flyer-tools">'+action('Artikel selbst eintragen','book-manual','','linkbtn')
+    +(source?'<a href="'+esc(source)+'" target="_blank" rel="noreferrer">Original beim Händler</a>':'')+'</div>';
+}
+
 function offerLine(o) {
   const store=o.marketName??(o.edition?'ALDI '+o.edition:o.store);
   const timing=o.start>e.today()||o.fromOnly?'ab '+date(o.start,{day:'numeric',month:'short'}):'bis '+date(o.end,{day:'numeric',month:'short'});
@@ -423,6 +443,9 @@ function render() {
   $('account').innerHTML='<span class="avatar">'+esc((db.me()?.email?.[0]||'F').toUpperCase())+'</span><span>Familie</span>';
   if(main.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return;
   if(route==='angebote'&&brochureMode&&flyerSwipe?.dragging&&flyerSwipe.sheet.isConnected) return;
+  const oldSheet=$('brochure-sheet');
+  const oldPageImage=oldSheet?.querySelector('.current img')?.dataset.pageImage;
+  const oldLeft=oldSheet?.scrollLeft, oldTop=oldSheet?.scrollTop;
   const oldImages=new Map(Array.from(main.querySelectorAll('.brochure-slide img[data-page-image]'))
     .filter(image=>image.complete&&image.naturalWidth>0).map(image=>[image.dataset.pageImage,image]));
   main.innerHTML=({heute:home,einkauf:shoppingPage,plan:planPage,vorrat:pantryPage,angebote:offersPage})[route]();
@@ -431,9 +454,21 @@ function render() {
     if(decoded){
       decoded.fetchPriority=image.fetchPriority;
       image.replaceWith(decoded);
-    }
+      flyerImageFit(decoded);
+    } else flyerImageFit(image);
   }
-
+  const sheet=$('brochure-sheet');
+  for(const element of document.querySelectorAll('body > header, .layout > aside, #bottom')) element.inert=Boolean(sheet);
+  if(sheet&&flyerZoomed&&oldSheet?.classList.contains('zoomed')&&sheet.querySelector('.current img')?.dataset.pageImage===oldPageImage){
+    sheet.scrollTo(oldLeft,oldTop);
+  }
+  const panel=$('flyer-product-panel');
+  const book=panel&&currentBrochure();
+  if(book){
+    const focused=panel.contains(document.activeElement)?document.activeElement.dataset.id:undefined;
+    panel.innerHTML=flyerProductPanel(book);
+    if(focused!==undefined) panel.querySelector('[data-id="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
+  }
 }
 function modal(title,body) {
   dialog.innerHTML='<div class="cardhead"><h2>'+title+'</h2>'+iconButton('Schließen','close','close')+'</div>'+body;
@@ -740,12 +775,28 @@ document.addEventListener('click',async event=>{
     }
     if(task==='book-filter'){brochureStore=id;render();}
     if(task==='book-open'||task==='book-close'){
+      const previousBook=brochureId;
       brochureId=task==='book-open'?id:'';
       brochureIndex=0;
+      flyerZoomed=false;
       render();window.scrollTo(0,0);
+      if(brochureId) $('flyer-title')?.focus({preventScroll:true});
+      else main.querySelector('[data-action="book-open"][data-id="'+CSS.escape(previousBook)+'"]')?.focus();
     }
     if(task==='book-prev'||task==='book-next'){
       goToFlyerPage(brochureIndex+(task==='book-next'?1:-1),event.detail===0?task:'');
+    }
+    if(task==='book-zoom'){
+      flyerSwipe=null;
+      flyerZoomed=!flyerZoomed;
+      render();
+      const sheet=$('brochure-sheet');
+      if(flyerZoomed&&sheet) sheet.scrollTo((sheet.scrollWidth-sheet.clientWidth)/2,(sheet.scrollHeight-sheet.clientHeight)/2);
+      main.querySelector('[data-action="book-zoom"]')?.focus({preventScroll:true});
+    }
+    if(task==='book-products'){
+      const book=currentBrochure();
+      if(book) modal('Artikel auf dieser Seite','<div id="flyer-product-panel">'+flyerProductPanel(book)+'</div>');
     }
     if(task==='book-pages'){
       const book=currentBrochure();
@@ -801,6 +852,9 @@ main.addEventListener('click',event=>{
   const match=closestBrochureItem(pageProducts(book,selectedBookPage(book)),(event.clientX-bounds.left)/bounds.width*100,(event.clientY-bounds.top)/bounds.height*100);
   if(match) addBookProduct(book,match);
 });
+main.addEventListener('load',event=>{
+  if(event.target.matches('.brochure-paper img')) flyerImageFit(event.target);
+},true);
 main.addEventListener('error',event=>{
   if(event.target.matches('.offer-visual img, .produce-icon img')) event.target.remove();
   if(event.target.matches('.brochure-paper img')){
@@ -811,7 +865,11 @@ main.addEventListener('error',event=>{
   }
 },true);
 main.addEventListener('keydown',event=>{
-  if(event.target.id!=='brochure-sheet'||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+  if(event.key==='Escape'&&$('brochure-sheet')){
+    main.querySelector('[data-action="book-close"]').click();
+    return;
+  }
+  if(flyerZoomed||event.target.id!=='brochure-sheet'||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
   const book=currentBrochure();
   if(!book) return;
   event.preventDefault();
@@ -820,7 +878,11 @@ main.addEventListener('keydown',event=>{
 });
 main.addEventListener('pointerdown',event=>{
   const sheet=event.target.closest('#brochure-sheet');
-  if(!sheet||(window.visualViewport?.scale??1)>1.05) return;
+  if(!sheet) return;
+  if(flyerZoomed||(window.visualViewport?.scale??1)>1.05){
+    suppressFlyerClick=false;
+    return;
+  }
   if(!event.isPrimary){
     if(flyerSwipe&&!flyerSwipe.finishing) settleFlyerSwipe(0);
     return;
