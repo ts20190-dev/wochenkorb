@@ -27,9 +27,13 @@ export function brochureScanKey(book,page) {
   return [book.id,book.revision||(book.store==='Edeka'?book.updated:''),page.image].join('|');
 }
 
+export function flyerAreaContains(product,x,y) {
+  return product.width>0&&product.height>0&&Math.abs(product.x-x)<=product.width/2&&Math.abs(product.y-y)<=product.height/2;
+}
+
 export function closestBrochureItem(items,x,y) {
   const hits=items.map(item=>({item,dx:Math.abs(item.x-x),dy:Math.abs(item.y-y)}));
-  const insideRetailerArea=hits.filter(({item,dx,dy})=>item.width>0&&item.height>0&&dx<=item.width/2&&dy<=item.height/2);
+  const insideRetailerArea=hits.filter(({item})=>flyerAreaContains(item,x,y));
   const closeToLabel=hits.filter(({item,dx,dy})=>!item.width&&!item.height&&dx<=13&&dy<=11);
   return (insideRetailerArea.length?insideRetailerArea:closeToLabel)
     .sort((a,b)=>(a.dx**2+a.dy**2)-(b.dx**2+b.dy**2))[0]?.item;

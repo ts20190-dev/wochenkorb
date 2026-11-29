@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {brochureImage,brochurePageIndex,matchesBrochure,brochureSwipeStep,mergeFlyerProducts,flyerProductCrop} from '../app/brochures.js';
+import {brochureImage,brochurePageIndex,matchesBrochure,brochureSwipeStep,mergeFlyerProducts,flyerProductCrop,flyerAreaContains} from '../app/brochures.js';
 import {parseLidlBook,parseSuedBook,parseSuedProducts} from '../scripts/import-brochures.mjs';
 import {parseLidl} from '../scripts/import-retailers.mjs';
 
@@ -103,4 +103,10 @@ test('Produktausschnitte bleiben an den Seitenrändern innerhalb des Originals',
   assert.deepEqual(flyerProductCrop({x:12,y:95,width:24,height:10}),
     {left:0,top:88.5,width:25.5,height:11.5});
   assert.equal(flyerProductCrop({x:45,y:30}),null);
+});
+
+test('Eine erkannte Variante innerhalb eines Händlerfelds braucht keine weitere Markierung im Bild',()=>{
+  const iceCream={x:49.6,y:84.4,width:30.9,height:21.3};
+  assert.equal(flyerAreaContains(iceCream,41.6,83),true);
+  assert.equal(flyerAreaContains(iceCream,80,83),false);
 });

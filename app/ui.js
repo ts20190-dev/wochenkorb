@@ -2,7 +2,7 @@ import * as db from './data.js';
 import * as e from './engine.js';
 import {marketDirectory,nearbyMarkets,searchMarkets,locate} from './markets.js';
 import {offerImageURL} from './offer-images.js';
-import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure,brochureScanKey,closestBrochureItem,brochureSwipeStep,mergeFlyerProducts,flyerProductCrop} from './brochures.js';
+import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure,brochureScanKey,closestBrochureItem,brochureSwipeStep,mergeFlyerProducts,flyerProductCrop,flyerAreaContains} from './brochures.js';
 import {recognize,barcodeFromImage,productName} from './capture.js';
 
 const $=id=>document.getElementById(id);
@@ -18,6 +18,8 @@ const paths={
   mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3"/>',
   scan:'<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 8v8m4-8v8m4-8v8"/>',
   check:'<path d="m5 12 4 4L19 6"/>',plus:'<path d="M12 5v14M5 12h14"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  previous:'<path d="m14.5 6-6 6 6 6"/>',
+  next:'<path d="m9.5 6 6 6-6 6"/>',
   minus:'<path d="M5 12h14"/>',
   zoom:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4M8 10.5h5m-2.5-2.5v5"/>',
   unzoom:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4M8 10.5h5"/>',
@@ -340,8 +342,10 @@ function pageProducts(book,page) {
     .map(spot=>({...spot,name:offersById.get(spot.offerId).name}));
   const native=(page.products??[]).filter(item=>typeof item.name==='string'&&item.name.trim()&&
     [item.x,item.y].every(value=>Number.isFinite(value)&&value>=0&&value<=100));
-  const official=mergeFlyerProducts(mapped,native);
-  const positioned=mergeFlyerProducts(official,scannedItems(book,page));
+  const official=mergeFlyerProducts(mapped,[...native,...(page.supplementalProducts??[])]);
+  const positioned=mergeFlyerProducts(official,scannedItems(book,page).map(item=>({...item,
+    hidePin:official.some(product=>flyerAreaContains(product,item.x,item.y))
+  })));
   const related=(page.relatedIds??[]).filter(offerId=>offersById.has(offerId)&&!positioned.some(item=>
     item.offerId===offerId||e.normalize(item.name)===e.normalize(offersById.get(offerId).name))).map(offerId=>({offerId}));
   return [...positioned,...related].map(item=>{
@@ -447,20 +451,21 @@ function brochuresPage(){
   const selected=selectedBookPage(book);
   const products=flyerProducts(book,selected);
   const pins=products.map((product,i)=>{
-    if(!Number.isFinite(product.x)||!Number.isFinite(product.y)) return '';
+    if(product.hidePin||!Number.isFinite(product.x)||!Number.isFinite(product.y)) return '';
     const x=Math.min(95,Math.max(5,product.x)), y=Math.min(96,Math.max(4,product.y));
     return brochureProductButton(product,i,product.inList,'pin',icon(product.inList?'check':'plus'),
-      ' style="left:'+x+'%;top:'+y+'%"');
+      ' style="--pin-x:'+x+'%;--pin-y:'+y+'%"');
   }).join('');
   const previous=book.pages[index-1], next=book.pages[index+1];
   const pageButtons='<div class="brochure-controls" id="flyer-controls">'
-    +'<button type="button" data-action="book-prev" aria-label="Vorherige Seite"'+(previous?'':' disabled')+'>'+'Zurück</button>'
+    +'<button type="button" data-action="book-prev" aria-label="Vorherige Seite"'+(previous?'':' disabled')+'>'+icon('previous')+'<span>Zurück</span></button>'
     +'<button type="button" class="flyer-page-picker" data-action="book-pages" aria-haspopup="dialog" aria-label="Seite '+selected.number+' von '+book.pages.length+' · Seitenübersicht öffnen">'
     +icon('pages')+' <span>Seite '+selected.number+' / '+book.pages.length+'</span></button>'
-    +'<button type="button" data-action="book-next" aria-label="Nächste Seite"'+(next?'':' disabled')+'>'+'Weiter</button></div>';
+    +'<button type="button" data-action="book-next" aria-label="Nächste Seite"'+(next?'':' disabled')+'>'+icon('next')+'<span>Weiter</span></button></div>';
   const zoomLabel=flyerZoomed?'Ganze Seite anzeigen':'Vergrößern';
   return '<section class="flyer-viewer" aria-labelledby="flyer-title"><div class="flyer-toolbar">'
-    +action('Prospekte','book-close','','soft')+'<div class="flyer-heading"><h1 id="flyer-title" tabindex="-1">'+esc(book.title)+'</h1>'
+    +iconButton('Alle Prospekte','close','book-close')+'<div class="flyer-heading"><h1 id="flyer-title" tabindex="-1">'
+    +esc(book.edition?'ALDI '+book.edition:book.title)+'</h1>'
     +(bookDates(book)?'<small>'+bookDates(book)+'</small>':'')+'</div>'
     +'<button type="button" class="icon" data-action="book-zoom" aria-pressed="'+flyerZoomed+'" aria-label="'
     +zoomLabel+'" title="'+zoomLabel+'">'+icon(flyerZoomed?'unzoom':'zoom')+'</button>'

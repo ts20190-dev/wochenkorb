@@ -178,11 +178,13 @@ async function run() {
     if(!books.length) throw Error('Keine Prospektseiten');
     console.log(key+': '+books.map(book=>book.pages.length).join(', ')+' Seiten');
     return books.map(book=>{
-      const oldPageProducts=new Map(previous.find(item=>item.id===book.id&&item.pages.some(page=>page.products))?.pages
-        .filter(page=>Array.isArray(page.products)).map(page=>[page.image,page.products]));
+      const oldPages=previous.filter(item=>item.id===book.id).flatMap(item=>item.pages);
+      const oldPageProducts=new Map(oldPages.filter(page=>Array.isArray(page.products)).map(page=>[page.image,page.products]));
+      const supplementalProducts=new Map(oldPages.filter(page=>page.supplementalProducts).map(page=>[page.image,page.supplementalProducts]));
       const candidates=aldiOffers.filter(offer=>matchesBrochure(offer,book));
       const pages=book.pages.map(({text,...p})=>{
         if(!p.products&&oldPageProducts.has(p.image)) p.products=oldPageProducts.get(p.image);
+        if(supplementalProducts.has(p.image)) p.supplementalProducts=supplementalProducts.get(p.image);
         if(!text) return p;
         const words=' '+normalize(text)+' ';
         const relatedIds=candidates.filter(offer=>{
@@ -201,6 +203,11 @@ async function run() {
     return [];
   });
   const retained=previous.filter(book=>!successful.has(book.edition??(book.store==='Lidl'?'Lidl':book.marketId)));
+  const supplementalByImage=new Map(previous.flatMap(book=>book.pages).filter(page=>page.supplementalProducts)
+    .map(page=>[page.image,page.supplementalProducts]));
+  for(const book of retained) for(const page of book.pages){
+    if(supplementalByImage.has(page.image)) page.supplementalProducts=supplementalByImage.get(page.image);
+  }
   const merged=[...new Map([...retained,...fresh].map(book=>[book.id,book])).values()]
     .filter(book=>(book.end||dateShift(book.updated,7))>=today);
   await writeFile(out,JSON.stringify(merged)+'\n');

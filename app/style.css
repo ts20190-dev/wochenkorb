@@ -19,13 +19,13 @@
 .flyer-markets{margin-top:4px}
 .flyer-viewer{
   position:fixed;inset:0;z-index:5;height:100dvh;
-  display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
   background:var(--bg);overscroll-behavior:contain;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
 body:has(.flyer-viewer){overflow:hidden}
 .flyer-toolbar,.flyer-footer{
-  display:flex;align-items:center;gap:8px;width:min(100%,760px);justify-self:center;padding:6px 10px
+  display:flex;align-items:center;gap:8px;width:100%;min-width:0;max-width:760px;justify-self:center;padding:6px 10px
 }
 .flyer-heading{flex:1;min-width:0}
 .flyer-heading small{display:block;font-size:.76rem;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -33,14 +33,14 @@ body:has(.flyer-viewer){overflow:hidden}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 }
 .flyer-toolbar button,.flyer-footer button{white-space:nowrap;padding:5px 9px;font-size:.9rem}
-.flyer-toolbar .icon{padding:0}
+.flyer-toolbar .icon{padding:0;flex:none}
 .flyer-list-link{
-  display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;min-width:44px;flex:none;
   color:var(--green);font-size:.9rem;font-weight:700;text-decoration:none
 }
 .flyer-footer{justify-content:space-between;border-top:1px solid var(--line)}
 .brochure-controls{display:flex;align-items:center;gap:6px}
-.brochure-controls button{color:var(--green)}
+.brochure-controls button{display:inline-flex;justify-content:center;align-items:center;gap:6px;color:var(--green)}
 .brochure-controls button:disabled{opacity:.4;cursor:default}
 .brochure-controls .flyer-page-picker{
   display:flex;align-items:center;justify-content:center;gap:6px;
@@ -48,7 +48,7 @@ body:has(.flyer-viewer){overflow:hidden}
 }
 .brochure-controls svg{width:17px;height:17px}
 .brochure-sheet{
-  position:relative;overflow:clip;min-height:0;container-type:size;background:#e8ede4;
+  position:relative;overflow:clip;min-width:0;min-height:0;container-type:size;background:#e8ede4;
   touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none
 }
 .brochure-sheet:focus-visible{outline-offset:-3px}
@@ -77,8 +77,16 @@ body:has(.flyer-viewer) #toast{bottom:calc(65px + env(safe-area-inset-bottom))}
 .flyer-thumbnail img{display:block;width:100%;aspect-ratio:3 / 4;object-fit:contain;border-radius:5px}
 .flyer-thumbnail[aria-current]{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green);color:var(--green)}
 @media(prefers-reduced-motion:reduce){.brochure-sheet.settling .brochure-track{transition:none}}
-.flyer-pin{display:grid;place-items:center;position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;min-height:44px;padding:0;border:2px solid white;border-radius:50%;background:var(--green);color:#fff;box-shadow:0 2px 8px #172c2a80}
-.flyer-pin.added{background:#dfeeb9;color:var(--green)}
+.flyer-pin{
+  display:grid;place-items:center;position:absolute;
+  left:clamp(22px,var(--pin-x),100% - 22px);top:clamp(22px,var(--pin-y),100% - 22px);
+  transform:translate(-50%,-50%);width:44px;height:44px;min-height:44px;padding:0;
+  border:0;border-radius:50%;background:transparent;color:white
+}
+.flyer-pin::before{content:"";grid-area:1/1;width:27px;height:27px;border:1.5px solid white;border-radius:50%;background:#164c37db;box-shadow:0 1px 5px #172c2a66}
+.flyer-pin svg{grid-area:1/1;z-index:1;width:15px;height:15px}
+.flyer-pin.added{color:var(--green)}
+.flyer-pin.added::before{background:var(--lime)}
 .flyer-products{display:grid;gap:8px}
 .flyer-product{width:100%;display:flex;align-items:center;gap:9px;min-height:55px;padding:6px 8px 6px 10px;text-align:left}
 .flyer-product .offer-visual{width:38px;height:38px}
@@ -97,16 +105,18 @@ body:has(.flyer-viewer) #toast{bottom:calc(65px + env(safe-area-inset-bottom))}
 }
 @media(max-width:680px){
   .flyer-covers{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .flyer-pin{width:36px;height:36px;min-height:36px}
-  .flyer-pin::after{content:"";position:absolute;inset:-4px;border-radius:50%}
-  .flyer-pin svg{width:18px;height:18px}
 }
 
-@media(max-width:375px){
-  .flyer-toolbar,.flyer-footer{padding-inline:6px;gap:5px}
-  .flyer-toolbar button,.flyer-footer button{padding-inline:6px}
-  .brochure-controls .flyer-page-picker svg{display:none}
+@media(max-width:480px){
+  .flyer-toolbar,.flyer-footer{gap:6px;padding-inline:8px}
+  .flyer-list-link span,.brochure-controls button:not(.flyer-page-picker) span{display:none}
+  .brochure-controls button:not(.flyer-page-picker){min-width:44px;padding-inline:0}
+  .brochure-controls .flyer-page-picker{padding-inline:7px;gap:4px}
+}
+@media(max-width:340px){
+  .flyer-toolbar,.flyer-footer{padding-inline:5px;gap:4px}
   .brochure-controls{gap:4px}
+  .brochure-controls .flyer-page-picker svg{display:none}
 }
 
 dialog.flyer-detail{
