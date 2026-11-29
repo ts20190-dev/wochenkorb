@@ -447,8 +447,9 @@ document.addEventListener('click',async event=>{
         const saved=db.get('settings','family')??{};
         const {id,chain,name,edition,postcode,city,address}=row;
         const branch={id,chain,name,edition,postcode,city,address};
+        const chosenEdition=edition||(postcode===offerRegion()?selectedAldiEdition():'');
         regionHint='';editionHint='';offerMarket='';
-        db.put('settings','family',{...saved,store:chain,region:postcode||saved.region||'',markets:{...saved.markets,[chain]:branch},...(edition?{aldiEdition:edition}:{})});
+        db.put('settings','family',{...saved,store:chain,region:postcode||saved.region||'',markets:{...saved.markets,[chain]:branch},...(chosenEdition?{aldiEdition:chosenEdition}:{})});
         marketStatus=row.name+' ausgewählt. Artikel ohne Marktzuordnung gehen standardmäßig auf diesen Markt.';
         marketDialog();
       }
@@ -543,7 +544,7 @@ document.addEventListener('click',async event=>{
     }
     if(task==='offer-market-filter'){offerMarket=id;render();}
     if(task==='aldi-edition') chooseEdition(id);
-    if(task==='offer-add'){const o=listedOffers().find(o=>o.id===id);if(o)add(o.name,{store:o.store,quantity:Number(o.size),unit:o.unit,price:Number(o.price),availableFrom:o.start,offerId:o.id,offerEdition:o.edition,offerImage:o.image});}
+    if(task==='offer-add'){const o=listedOffers().find(o=>o.id===id);if(o)add(o.name,{store:o.store,quantity:Number(o.size),unit:o.unit,price:Number(o.price),availableFrom:o.start,offerId:o.id,offerEdition:o.edition,offerImage:o.image,estimate:Boolean(o.priceUnverified||o.condition)});}
     if(task==='invite'){
       const code=await db.invite();
       modal('Familie einladen','<p>Dieser Code ist einmalig und zwei Tage gültig.</p>'+field('Einladungscode','code',code,'text','readonly')+action('Code kopieren','copy',code));
