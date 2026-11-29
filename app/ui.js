@@ -48,7 +48,9 @@ let offers=[];
 let shopping=false;
 let shoppingStore='';
 let showDone=false;
-const commonProducts=['Milch','Bananen','Eier','Brot','Tomaten','Nudeln','Äpfel','Naturjoghurt'];
+let undoItem=null;
+let pendingPlan=null;
+const commonProducts=['Milch','Bananen','Eier','Brot','Tomaten','Nudeln','Äpfel','Naturjoghurt','Gurke','Butter','Haferflocken','Reis','Kartoffeln','Karotten','Paprika','Käse','Kaffee','Zwiebeln','Mehl','Wasser'];
 const productIcons=[
   [/milch|haferdrink/u,'🥛'],[/joghurt|quark|skyr/u,'🥣'],[/kase|käse|mozzarella|gouda|parmesan/u,'🧀'],
   [/banane/u,'🍌'],[/tomate/u,'🍅'],[/apfel|äpfel/u,'🍎'],[/gurke/u,'🥒'],[/karotte|möhre/u,'🥕'],
@@ -124,6 +126,21 @@ function home() {
     + (prompt?section('Noch da?', '<p>'+esc(prompt.name)+' ist wahrscheinlich bald aufgebraucht.</p><div class="actions section">'+action('Auf die Liste','restock-add',prompt.name,'primary')+action('Noch genug','restock-answer',prompt.name)+action('Menge einschätzen','restock-scale',prompt.name)+'</div>','box'):'')
     + (expiring.length&&!vacation()?section('Bald verbrauchen',expiring.slice(0,4).map(p=>'<div class="line row"><strong>'+esc(p.name)+'</strong><small>'+date(p.expiry,{day:'numeric',month:'short'})+'</small></div>').join(''),'box','<a class="linkbtn" href="#vorrat">Vorrat öffnen</a>'):'')+'</div>';
 }
+function productSuggestions(query='') {
+  const rows=items();
+  const recent=[...purchases(),...rows].sort((a,b)=>(b.updated_at||'').localeCompare(a.updated_at||''));
+  const recipeProducts=Object.values(e.recipeBook).flatMap(recipe=>recipe.ingredients.map(item=>item.name));
+  const open=new Set(rows.filter(item=>!item.done&&item.store===storeForQuickAdd()).map(item=>e.normalize(item.name)));
+  const names=new Map();
+  for(const name of [...recent.map(item=>item.name),...commonProducts,...recipeProducts]){
+    const key=e.normalize(name);
+    if(!names.has(key)&&!open.has(key)) names.set(key,name);
+  }
+  const entered=e.normalize(query);
+  const matches=[...names].filter(([key])=>key.includes(entered)).slice(0,8);
+  return matches.map(([,name])=>action('<span aria-hidden="true">'+productIcon(name)+'</span>'+esc(name),'quick-product',name)).join('')
+    || (entered?'<p class="muted">Mit + als neuen Artikel hinzufügen.</p>':'');
+}
 function shoppingPage() {
   const allItems=items();
   const selected=allItems.filter(item=>!shoppingStore||item.store===shoppingStore);
@@ -139,16 +156,12 @@ function shoppingPage() {
     }).join('');
     return departments?'<section class="grocery-group">'+(shoppingStore?'':'<h2>'+esc(store)+'</h2>')+departments+'</section>':'';
   }).join('');
-  const recent=[...db.all('purchase'),...allItems].sort((a,b)=>(b.updated_at||'').localeCompare(a.updated_at||''));
-  const alreadyOpen=new Set(open.map(item=>e.normalize(item.name)));
-  const suggestions=[...new Map([...commonProducts,...recent.map(item=>item.name)].map(name=>[e.normalize(name),name])).values()];
-  const favorites=[...new Set([...recent.map(item=>e.normalize(item.name)),...commonProducts.map(e.normalize)])]
-    .filter(name=>!alreadyOpen.has(name)).slice(0,8).map(name=>suggestions.find(label=>e.normalize(label)===name));
   return '<div class="list-view">'+head(shopping?'Im Einkauf':'Einkaufsliste',selected.length?open.length+' offen · '+done.length+' im Korb':'',action(shopping?'Einkauf beenden':'Einkaufsmodus','shopping','','primary'))
     +'<div class="store-tabs" aria-label="Nach Markt filtern">'+['',...stores].map(store=>action(esc(store||'Alle Märkte'),'shopping-store',store,store===shoppingStore?'selected':'')).join('')+'</div>'
     +(!shopping?'<section class="grocery-add">'+quick()+'<div class="capture-actions">'+iconButton('Artikel diktieren','mic','voice')+iconButton('Barcode scannen','scan','barcode')+iconButton('Mit Details hinzufügen','plus','edit-list')+'</div></section>':'')
-    +(groups||'<div class="grocery-empty"><span aria-hidden="true">🧺</span><h2>'+(done.length?'Alles im Korb':'Deine Liste ist leer')+'</h2>'+(shopping?'':'<p>Füge oben einen Artikel hinzu oder wähle einen Vorschlag.</p>')+'</div>')
-    +(!shopping&&favorites.length?'<section class="grocery-shortcuts"><h2>Schnell hinzufügen</h2><div class="quick-products">'+favorites.map(name=>action('<span aria-hidden="true">'+productIcon(name)+'</span>'+esc(name),'quick-product',name)).join('')+'</div></section>':'')
+    +(undoItem?'<div class="undo-strip"><span>'+esc(undoItem.name)+' im Korb</span>'+action('Rückgängig','undo-item',undoItem.id)+'</div>':'')
+    +(groups||'<div class="grocery-empty"><span aria-hidden="true">🧺</span><h2>'+(done.length?'Alles im Korb':'Deine Liste ist leer')+'</h2></div>')
+    +(!shopping?'<section class="grocery-shortcuts"><h2>Schnell hinzufügen</h2><div id="product-suggestions" class="quick-products">'+productSuggestions()+'</div></section>':'')
     +(done.length?'<section class="grocery-finished"><div class="spread">'+action((showDone?'Ausblenden':'Im Korb anzeigen')+' ('+done.length+')','show-done')+(showDone&&!shopping?action('Erledigte entfernen','clear-done'):'')+'</div>'+(showDone?'<div class="grocery-grid">'+done.map(groceryTile).join('')+'</div>':'')+'</section>':'')
     +(!shopping&&(allItems.length||spent)?'<p class="list-budget">'+euro(spent)+' ausgegeben · '+euro(sum)+' geplant · '+euro(settings().budget)+' Wochenbudget'+(spent+sum>settings().budget?' · Budget überschritten':'')+'</p>':'')+'</div>';
 }
@@ -233,7 +246,8 @@ function edit(kind,id) {
 }
 function planDialog() {
   const start=route==='plan'?weekStart(viewWeek):weekStart(e.today());
-  modal('Woche planen','<form id="plan-form">'+field('Erster Tag','start',start<e.today()?e.today():start,'date','min="'+e.today()+'" required')+field('Portionen pro Abend','portions',settings().portions,'number','min="1" max="24" step=".5" required')+button('Vorschlag erstellen')+'</form>');
+  const suggested=start<e.today()?nextWeek():start;
+  modal('Woche planen','<form id="plan-form">'+field('Erster Tag','start',suggested,'date','min="'+e.today()+'" required')+field('Portionen pro Abend','portions',settings().portions,'number','min="1" max="24" step=".5" required')+button('Vorschlag erstellen')+'</form>');
 }
 function renderRecipe(id) {
   const meal=db.get('plan',id);
@@ -261,8 +275,8 @@ function optimize(start, through=e.shift(start,6)) {
   const plan=meals().filter(m=>m.day>=start&&m.day<=through&&!m.cooked);
   const needs=e.withRecentPrices(e.needsForPlan(plan,stock()),purchases(),s.store);
   const result=e.optimize(needs,planningOffers(),Math.max(0,s.budget-booked),s.maxStores,s.store,start>e.today()?start:e.today());
-  modal('Einkaufsvorschlag','<div class="stack"><p>'+result.count+' Märkte · ca. '+euro(result.total)+' für die Gerichte</p>'+(booked+result.total>s.budget?'<p>Mit vorhandenen Artikeln liegt der geschätzte Einkauf über dem Wochenbudget.</p>':'')
-    +(result.lines.length?result.lines.map(l=>'<div class="row line"><div class="grow"><strong>'+esc(l.name)+'</strong><small>'+esc(l.store)+' · '+l.packs+' Packung(en), '+metric(l.quantity,l.unit)+'</small></div><span>'+euro(l.price)+'</span></div>').join('')+action('Zur Einkaufsliste übernehmen','apply-opt','','primary'):empty('Für diese Tage fehlen keine Zutaten.'))+'</div>');
+  modal('Einkaufsvorschlag','<div class="stack"><p>'+result.count+' Märkte · ca. '+euro(result.total)+' für die Gerichte</p>'+(!aldiEdition&&offers.some(o=>o.edition)?'<p>Wähle <a href="#angebote" data-action="open-offers">ALDI Nord oder Süd</a>, damit passende Angebote in die Berechnung einfließen.</p>':'')+(booked+result.total>s.budget?'<p>Mit vorhandenen Artikeln liegt der geschätzte Einkauf über dem Wochenbudget.</p>':'')
+    +(result.lines.length?result.lines.map(l=>'<div class="row line"><div class="grow"><strong>'+esc(l.name)+'</strong><small>'+esc(l.store)+' · '+l.packs+' Packung(en), '+metric(l.quantity,l.unit)+(l.estimate?' · Schätzpreis':' · Angebot'+(l.offerEdition?' ALDI '+esc(l.offerEdition):'')+(l.offerName!==l.name?' · '+esc(l.offerName):''))+'</small></div><span>'+euro(l.price)+'</span></div>').join('')+action('Zur Einkaufsliste übernehmen','apply-opt','','primary'):empty('Für diese Tage fehlen keine Zutaten.'))+'</div>');
   dialog.querySelector('[data-action="apply-opt"]')?.addEventListener('click',()=>{
     const planned=new Set(result.lines.map(l=>start+'|'+e.normalize(l.name)+'|'+l.unit));
     for(const item of items().filter(i=>i.planKey?.startsWith(start+'|')&&!i.done&&!planned.has(i.planKey))) db.remove('list',item.id);
@@ -280,7 +294,14 @@ function add(name,extra={}) {
   const normalized=e.normalize(name);
   const dept=Object.values(e.recipeBook).flatMap(r=>r.ingredients).find(i=>e.normalize(i.name)===normalized)?.dept
     ?? e.departments[groceryDepartments.findIndex(pattern=>pattern.test(normalized))];
-  db.put('list',db.uid(),{name,quantity:1,unit:'Stk',store:storeForQuickAdd(),dept:dept??'Sonstiges',done:false,...extra});
+  const row={name,quantity:1,unit:'Stk',store:storeForQuickAdd(),dept:dept??'Sonstiges',done:false,...extra};
+  const previous=items().find(item=>item.store===row.store&&item.unit===row.unit&&e.normalize(item.name)===normalized&&(!row.offerId||item.offerId===row.offerId));
+  if(previous&&!previous.done){
+    toast(name+' steht bereits auf der Liste');
+    return;
+  }
+  if(route==='einkauf') document.activeElement?.blur();
+  db.put('list',previous?.id??db.uid(),row);
   toast(name+' hinzugefügt');
 }
 function voice() {
@@ -298,6 +319,15 @@ function restockReply(name,level) {
   const ranges=[2,4,7,10,14];
   db.put('question',e.normalize(name),{name,level,until:e.shift(e.today(),ranges[level-1])});
 }
+main.addEventListener('input',event=>{
+  if(route!=='einkauf'||event.target.form?.id!=='quick') return;
+  const suggestions=$('product-suggestions');
+  if(suggestions) {
+    suggestions.innerHTML=productSuggestions(event.target.value);
+    if(event.target.value.trim()) suggestions.closest('section').classList.add('searching');
+    else suggestions.closest('section').classList.remove('searching');
+  }
+});
 main.addEventListener('submit',event=>{
   if(event.target.id==='offer-search'){
     event.preventDefault();
@@ -321,13 +351,28 @@ document.addEventListener('click',async event=>{
     if(task==='close') dialog.close();
     if(task==='account') account();
     if(task==='shopping'){shopping=!shopping;showDone=false;render();}
-    if(task==='shopping-store'){shoppingStore=id;showDone=false;render();}
+    if(task==='shopping-store'){shoppingStore=id;showDone=false;undoItem=null;render();}
     if(task==='show-done'){showDone=!showDone;render();}
     if(task==='quick-product') add(id);
     if(task==='toggle'){
       const item=db.get('list',id);
+      if(!item||item.deleted) return;
+      undoItem=route==='einkauf'&&!item.done?{id,name:item.name}:null;
       db.put('list',id,{...item,done:!item.done});
       main.querySelector('[data-action="toggle"][data-id="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+    }
+    if(task==='undo-item'){
+      const item=db.get('list',id);
+      undoItem=null;
+      if(item?.done&&!item.deleted) db.put('list',id,{...item,done:false});
+      else render();
+    }
+    if(task==='open-offers'){dialog.close();offerStore='Aldi';}
+    if(task==='save-plan'&&pendingPlan){
+      const {start,plan}=pendingPlan;
+      pendingPlan=null;
+      plan.forEach(meal=>{if(!db.get('plan',meal.day)?.cooked) db.put('plan',meal.day,meal);});
+      viewWeek=start;location.hash='plan';optimize(start);
     }
     if(task==='edit-list') edit('list',id);
     if(task==='edit-stock') edit('pantry',id);
@@ -374,7 +419,7 @@ document.addEventListener('click',async event=>{
     }
     if(task==='offer-filter'){offerStore=id;render();}
     if(task==='aldi-edition'){aldiEdition=id;localStorage.setItem('wk:aldi-edition',id);render();}
-    if(task==='offer-add'){const o=listedOffers().find(o=>o.id===id);if(o)add(o.name,{store:o.store,quantity:Number(o.size),unit:o.unit,price:Number(o.price),availableFrom:o.start});}
+    if(task==='offer-add'){const o=listedOffers().find(o=>o.id===id);if(o)add(o.name,{store:o.store,quantity:Number(o.size),unit:o.unit,price:Number(o.price),availableFrom:o.start,offerId:o.id,offerEdition:o.edition});}
     if(task==='invite'){
       const code=await db.invite();
       modal('Familie einladen','<p>Dieser Code ist einmalig und zwei Tage gültig.</p>'+field('Einladungscode','code',code,'text','readonly')+action('Code kopieren','copy',code));
@@ -426,8 +471,14 @@ dialog.addEventListener('submit',async event=>{
       const s=settings();
       const plan=e.planWeek({start:data.start,portions:Number(data.portions),effort:s.effort,avoid:s.avoid,ratings:ratings(),pantry:stock(),daycare:daycare(),history:meals()});
       if(!plan.length) throw Error('Kein passendes Rezept. Prüfe die ausgeschlossenen Zutaten.');
-      plan.forEach(meal=>{if(!db.get('plan',meal.day)?.cooked) db.put('plan',meal.day,meal);});
-      viewWeek=data.start;location.hash='plan';optimize(data.start);return;
+      pendingPlan={start:data.start,plan};
+      const alreadyPlanned=plan.some(meal=>db.get('plan',meal.day)?.recipe);
+      modal('Vorschlag für deine Woche','<div class="stack">'+plan.map(meal=>{
+        const old=db.get('plan',meal.day);
+        const preview=old?.cooked?old:meal;
+        return '<div class="row line"><div><small>'+date(preview.day)+'</small><strong>'+esc(e.recipeBook[preview.recipe].name)+'</strong></div>'+(preview.cooked?'<small>Gekocht</small>':preview.leftover?'<small>Reste</small>':'')+'</div>';
+      }).join('')+action(alreadyPlanned?'Plan aktualisieren und Einkauf berechnen':'Plan übernehmen und Einkauf berechnen','save-plan','','primary')+'</div>');
+      return;
     }
     if(form.id==='capture-form'){
       const type=form.dataset.type;

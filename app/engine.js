@@ -89,17 +89,31 @@ export function needsForPlan(plan, pantry) {
   return [...needs.values()];
 }
 export const activeOffers = (offers, day = today()) => offers.filter(o => o.start <= day && day <= o.end);
+const ingredientVariants = {
+  tomaten: /^(?:cherry |cocktail |roma |rispen |dattel |fleisch |mini )?tomaten$|^(?:cherry|cocktail|roma|rispen|dattel|fleisch)tomaten$/,
+  karotten: /^(?:bio |bund )?(?:karotten|möhren|mohren)$/,
+  kartoffeln: /^(?:speise|früh|fruh)?kartoffeln(?: festkochend| mehligkochend| vorwiegend festkochend)?$/,
+  nudeln: /^(?:hartweizen )?(?:pasta|spaghetti|penne|fusilli|rigatoni|makkaroni)$/,
+  naturjoghurt: /^(?:bio )?joghurt natur$|^(?:bio )?naturjoghurt(?: mild)?$/,
+  lachs: /^(?:frisches? )?lachsfilet(?: natur)?$/
+};
+export function sameIngredient(name, candidate) {
+  const key=normalize(name);
+  const label=normalize(candidate).replace(/^bio /,'').replace(/ \d+(?: \d+)? (?:g|kg|ml|l)$/, '');
+  if(key==='tomaten'&&/^(?:cherry|cocktail|roma|dattel|mini) rispentomaten$/.test(label)) return true;
+  return key===label || Boolean(ingredientVariants[key]?.test(label));
+}
 export function optimize(needs, offers, budget, maxStores, regularStore = 'Lidl', now = today()) {
   const available = activeOffers(offers, now);
   const masks = Array.from({length:7},(_,i)=>stores.filter((_,j)=>(i+1)&(1<<j))).filter(group => group.length <= maxStores);
   const options = masks.map(group => {
     const lines = needs.map(item => {
-      const choices = available.filter(o => group.includes(o.store) && normalize(o.name) === normalize(item.name) && o.unit === item.unit && o.size > 0 && (!o.shelfDays || shift(now,o.shelfDays) >= (item.neededThrough ?? now)));
+      const choices = available.filter(o => group.includes(o.store) && sameIngredient(item.name,o.name) && o.unit === item.unit && o.size > 0 && (!o.shelfDays || shift(now,o.shelfDays) >= (item.neededThrough ?? now)));
       if (group.includes(regularStore)) choices.push({size:item.pack,price:item.cost,store:regularStore});
       if (!choices.length) return null;
       return choices.map(o => {
         const packs = Math.ceil(item.quantity/o.size);
-        return {...item, store:o.store, quantity:packs*o.size, packs, price:Math.round(packs*o.price*100)/100, estimate:!o.id};
+        return {...item, store:o.store, quantity:packs*o.size, packs, price:Math.round(packs*o.price*100)/100, estimate:!o.id, ...(o.id?{offerId:o.id,offerName:o.name,offerEdition:o.edition}: {})};
       }).sort((a,b)=>a.price-b.price || a.quantity-b.quantity)[0];
     });
     if (lines.includes(null)) return null;

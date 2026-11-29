@@ -57,3 +57,14 @@ test('Jüngste passende Kaufpreise verbessern die Schätzung im Stammmarkt',()=>
   assert.equal(withRecentPrices([item],history,'Lidl',start)[0].cost,2.5);
   assert.equal(withRecentPrices([item],history,'Aldi',start)[0].cost,item.cost);
 });
+
+test('Angebote mit passender Produktvariante verwenden, verarbeitete Zutaten auslassen',()=>{
+  const tomato={name:'Tomaten',unit:'g',quantity:400,pack:500,cost:3,neededThrough:start};
+  const offer={...deal,name:'Cherry-Rispentomaten',size:500,price:1.49,edition:'Nord'};
+  const result=optimize([tomato],[offer],2,1,'Aldi',start);
+  assert.equal(result.lines[0].offerId,offer.id);
+  assert.equal(result.lines[0].offerEdition,'Nord');
+  assert.equal(result.total,1.49);
+  const dried={...offer,name:'Getrocknete Tomaten'};
+  assert.equal(optimize([tomato],[dried],2,1,'Aldi',start).lines[0].estimate,true);
+});
