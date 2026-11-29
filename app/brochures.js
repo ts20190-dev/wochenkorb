@@ -60,3 +60,12 @@ export function mergeFlyerProducts(official,recognized) {
   }
   return products;
 }
+
+export function flyerProductCrop(product) {
+  const {x,y,width,height}=product;
+  if(![x,y,width,height].every(Number.isFinite)||width<=0||height<=0) return null;
+  const left=Math.max(0,x-width/2-1.5), top=Math.max(0,y-height/2-1.5);
+  const right=Math.min(100,x+width/2+1.5), bottom=Math.min(100,y+height/2+1.5);
+  if(right<=left||bottom<=top) return null;
+  return {left,top,width:right-left,height:bottom-top};
+}

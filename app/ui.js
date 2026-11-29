@@ -2,7 +2,7 @@ import * as db from './data.js';
 import * as e from './engine.js';
 import {marketDirectory,nearbyMarkets,searchMarkets,locate} from './markets.js';
 import {offerImageURL} from './offer-images.js';
-import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure,brochureScanKey,closestBrochureItem,brochureSwipeStep,mergeFlyerProducts} from './brochures.js';
+import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure,brochureScanKey,closestBrochureItem,brochureSwipeStep,mergeFlyerProducts,flyerProductCrop} from './brochures.js';
 import {recognize,barcodeFromImage,productName} from './capture.js';
 
 const $=id=>document.getElementById(id);
@@ -18,6 +18,7 @@ const paths={
   mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3"/>',
   scan:'<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 8v8m4-8v8m4-8v8"/>',
   check:'<path d="m5 12 4 4L19 6"/>',plus:'<path d="M12 5v14M5 12h14"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  minus:'<path d="M5 12h14"/>',
   zoom:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4M8 10.5h5m-2.5-2.5v5"/>',
   unzoom:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4M8 10.5h5"/>',
   pages:'<rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -44,7 +45,7 @@ const voteId=id=>id+'|'+(db.me()?.id??'local');
 const daycare=()=>Object.fromEntries(db.all('daycare').map(r=>[r.day,r.text]));
 const date=(day,opts={weekday:'long',day:'numeric',month:'long'})=>new Date(day+'T12:00:00').toLocaleDateString('de-DE',opts);
 const action=(label,name,id='',kind='',disabled=false)=>'<button type="button" class="'+kind+'"'+(disabled?' disabled':'')+' data-action="'+name+'" data-id="'+esc(id)+'">'+label+'</button>';
-const iconButton=(label,glyph,name,id='')=>'<button class="icon" aria-label="'+label+'" title="'+label+'" data-action="'+name+'" data-id="'+esc(id)+'">'+icon(glyph)+'</button>';
+const iconButton=(label,glyph,name,id='')=>'<button type="button" class="icon" aria-label="'+label+'" title="'+label+'" data-action="'+name+'" data-id="'+esc(id)+'">'+icon(glyph)+'</button>';
 const empty=text=>'<p class="empty">'+text+'</p>';
 const head=(title,subtitle='',extra='',day='')=>'<div class="pagehead"><div>'+ (day?'<div class="date">'+date(day)+'</div>':'')+'<h1>'+title+'</h1>'+(subtitle?'<p class="subtitle muted">'+subtitle+'</p>':'')+'</div>'+extra+'</div>';
 const section=(title,body,glyph='box',extra='')=>'<section class="card"><div class="cardhead"><div class="row"><span class="tileicon">'+icon(glyph)+'</span><h2>'+title+'</h2></div>'+extra+'</div>'+body+'</section>';
@@ -62,6 +63,7 @@ let brochureUndo=null;
 let brochureIndex=0;
 let flyerSwipe=null;
 let flyerZoomed=false;
+let flyerSelection=null;
 let suppressFlyerClick=false;
 let brochureScans={};
 let scansLoaded=false;
@@ -354,32 +356,79 @@ function listProduct(product,book,rows) {
     (!product.offer||row.offerId===product.offer.id));
 }
 
-function addBookProduct(book,product,trigger){
-  if(listProduct(product,book,items().filter(row=>!row.done))) return;
-  const fromPanel=Boolean(trigger?.closest('#flyer-product-panel'));
-  const keepFocus=trigger?.matches(':focus-visible');
+const flyerProductEstimate=product=>!product.offer||Boolean(product.offer.priceUnverified||product.offer.condition);
+const flyerAmount=(product,count)=>Math.max(1,Math.min(Math.floor(100000/Math.max(1,Number(product.quantity))),99,count));
+
+function showBookProduct(book,product,trigger){
+  const image=main.querySelector('.brochure-slide.current img');
+  const crop=flyerProductCrop(product);
+  const preview=offerImageURL(book.store,product.offer?.image??product.image);
+  const source=brochureImage(image?.currentSrc);
+  const inList=Boolean(listProduct(product,book,items().filter(row=>!row.done)));
+  const market=book.edition?'ALDI '+book.edition:book.title;
+  let visual='';
+  if(crop&&source&&image.naturalHeight){
+    const ratio=image.naturalWidth/image.naturalHeight*crop.width/crop.height;
+    visual='<div class="flyer-detail-crop" style="--crop-ratio:'+ratio+'"><img alt="Ausschnitt aus dem Prospekt" src="'+esc(source)
+      +'" referrerpolicy="no-referrer" style="width:'+10000/crop.width+'%;left:'+(-100*crop.left/crop.width)
+      +'%;top:'+(-100*crop.top/crop.height)+'%"></div>';
+  }else if(preview) visual='<img class="flyer-detail-photo" src="'+esc(preview)+'" alt="" referrerpolicy="no-referrer">';
+  flyerSelection={book,product,focus:trigger?.dataset.bookView==='pin'?trigger.dataset.id:undefined};
+  modal(esc(product.name),visual+'<div class="flyer-detail-info"><span>'+esc(market)+'</span>'
+    +(product.unit!=='Stk'||product.quantity>1?'<span>'+metric(product.quantity,product.unit)+' pro Packung</span>':'')
+    +'</div><form id="flyer-selection"><input type="hidden" name="count" value="1">'
+    +'<span id="flyer-selection-price" class="price" aria-live="polite"></span>'
+    +(inList?'<p class="flyer-already">'+icon('check')+' Auf der Einkaufsliste</p>':'<div class="flyer-detail-actions">'
+      +'<div class="flyer-stepper" role="group" aria-label="Anzahl">'+iconButton('Menge verringern','minus','book-quantity','-1')
+      +'<output id="flyer-selection-count" aria-live="polite">1 ×</output>'+iconButton('Menge erhöhen','plus','book-quantity','1')
+      +'</div>'+button('Auf die Liste')+'</div>')+'</form>','flyer-detail');
+  updateBookAmount(1);
+}
+
+function updateBookAmount(value){
+  const form=$('flyer-selection');
+  if(!form||!flyerSelection) return;
+  const {product}=flyerSelection;
+  const count=flyerAmount(product,value);
+  form.elements.count.value=count;
+  const output=$('flyer-selection-count');
+  if(output){
+    output.textContent=count+' ×';
+    form.querySelector('[data-id="-1"]').disabled=count===1;
+    form.querySelector('[data-id="1"]').disabled=count===flyerAmount(product,Infinity);
+  }
+  $('flyer-selection-price').textContent=product.price!=null?(flyerProductEstimate(product)?'ca. ':'')+
+    euro(product.price*count):'';
+}
+
+function addBookProduct(count){
+  if(!flyerSelection) return;
+  const {book,product,focus}=flyerSelection;
+  if(listProduct(product,book,items().filter(row=>!row.done))){
+    dialog.close();
+    toast(product.name+' steht bereits auf der Einkaufsliste');
+    return;
+  }
   const {offer,price,quantity,unit}=product;
-  const result=add(product.name,{store:book.store,quantity,unit,price:price??null,availableFrom:product.availableFrom??offer?.start??book.start,
+  count=flyerAmount(product,count);
+  const result=add(product.name,{store:book.store,quantity:quantity*count,unit,
+    price:price==null?null:Math.round(price*count*100)/100,availableFrom:product.availableFrom??offer?.start??book.start,
     ...(offer?{offerId:offer.id,offerEdition:offer.edition}:{}),
     offerImage:offerImageURL(book.store,offer?.image??product.image),
-    estimate:price!=null&&(!offer||Boolean(offer.priceUnverified||offer.condition))},{announce:false});
+    estimate:price!=null&&flyerProductEstimate(product)},{announce:false});
   if(!result) return;
-  if(fromPanel){
-    dialog.close();
-    main.querySelector('[data-action="book-products"]')?.focus({preventScroll:true});
-  }
+  dialog.close();
+  const target=focus===undefined?$('brochure-sheet'):main.querySelector('[data-book-view="pin"][data-id="'+CSS.escape(focus)+'"]');
+  target?.focus({preventScroll:true});
   brochureUndo={...result,added:db.get('list',result.id)};
   toast(product.name+' auf der Einkaufsliste',true);
-  if(keepFocus&&!fromPanel){
-    main.querySelector('[data-book-view="'+trigger.dataset.bookView+'"][data-id="'+trigger.dataset.id+'"]')?.focus({preventScroll:true});
-  }
 }
 
 function brochureProductButton(product,i,inList,view,contents,style=''){
-  const label=esc(product.name+(inList?' auf der Einkaufsliste':' hinzufügen'));
+  const label=esc(product.name+(inList?' auf der Einkaufsliste':' auswählen'));
   return '<button type="button" class="flyer-'+view+(inList?' added':'')+'"'+style
     +' data-action="book-product" data-book-view="'+view+'" data-id="'+i+'" aria-label="'+label
-    +'" aria-disabled="'+inList+'" title="'+label+'">'+contents+'</button>';
+    +'" aria-haspopup="dialog" title="'+label+'">'+contents+'</button>';
 }
 
 function flyerImageFit(image){
@@ -411,7 +460,8 @@ function brochuresPage(){
     +'<button type="button" data-action="book-next" aria-label="Nächste Seite"'+(next?'':' disabled')+'>'+'Weiter</button></div>';
   const zoomLabel=flyerZoomed?'Ganze Seite anzeigen':'Vergrößern';
   return '<section class="flyer-viewer" aria-labelledby="flyer-title"><div class="flyer-toolbar">'
-    +action('Prospekte','book-close','','soft')+'<h1 id="flyer-title" tabindex="-1">'+esc(book.title)+'</h1>'
+    +action('Prospekte','book-close','','soft')+'<div class="flyer-heading"><h1 id="flyer-title" tabindex="-1">'+esc(book.title)+'</h1>'
+    +(bookDates(book)?'<small>'+bookDates(book)+'</small>':'')+'</div>'
     +'<button type="button" class="icon" data-action="book-zoom" aria-pressed="'+flyerZoomed+'" aria-label="'
     +zoomLabel+'" title="'+zoomLabel+'">'+icon(flyerZoomed?'unzoom':'zoom')+'</button>'
     +'<a class="flyer-list-link" href="#einkauf" aria-label="Einkaufsliste">'+icon('basket')+'<span>Liste</span></a></div>'
@@ -479,8 +529,10 @@ function render() {
     if(focused!==undefined) panel.querySelector('[data-id="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
   }
 }
-function modal(title,body) {
-  dialog.innerHTML='<div class="cardhead"><h2>'+title+'</h2>'+iconButton('Schließen','close','close')+'</div>'+body;
+function modal(title,body,className='') {
+  dialog.className=className;
+  dialog.setAttribute('aria-labelledby','dialog-title');
+  dialog.innerHTML='<div class="cardhead"><h2 id="dialog-title">'+title+'</h2>'+iconButton('Schließen','close','close')+'</div>'+body;
   if(!dialog.open) dialog.showModal();
 }
 const field=(title,name,value='',type='text',attrs='')=>'<label>'+title+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>';
@@ -821,8 +873,11 @@ document.addEventListener('click',async event=>{
       if(task==='book-manual') editBookItem(book);
       else {
         const product=pageProducts(book,selectedBookPage(book))[Number(id)];
-        if(product) addBookProduct(book,product,el);
+        if(product) showBookProduct(book,product,el);
       }
+    }
+    if(task==='book-quantity'&&$('flyer-selection')){
+      updateBookAmount(Number($('flyer-selection').elements.count.value)+Number(id));
     }
     if(task==='book-undo'&&brochureUndo){
       const {id,previous,added}=brochureUndo;
@@ -859,7 +914,7 @@ main.addEventListener('click',event=>{
   if(!book) return;
   const bounds=event.target.getBoundingClientRect();
   const match=closestBrochureItem(pageProducts(book,selectedBookPage(book)),(event.clientX-bounds.left)/bounds.width*100,(event.clientY-bounds.top)/bounds.height*100);
-  if(match) addBookProduct(book,match);
+  if(match) showBookProduct(book,match);
 });
 main.addEventListener('load',event=>{
   if(event.target.matches('.brochure-paper img')) flyerImageFit(event.target);
@@ -978,12 +1033,17 @@ dialog.addEventListener('change',async event=>{
     status.textContent='Bitte prüfe das Ergebnis.';
   } catch {status.textContent='Das Foto konnte nicht gelesen werden. Du kannst den Inhalt eintippen.';}
 });
+dialog.addEventListener('close',()=>{flyerSelection=null;});
 dialog.addEventListener('submit',async event=>{
   event.preventDefault();
   const form=event.target, data=Object.fromEntries(new FormData(form,event.submitter));
   const submitter=event.submitter;
   if(submitter) submitter.disabled=true;
   try {
+    if(form.id==='flyer-selection'){
+      addBookProduct(Number(data.count)||1);
+      return;
+    }
     if(form.id==='auth-form'){
       const mode=form.dataset.mode;
       if(mode==='reset'){

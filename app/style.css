@@ -27,8 +27,9 @@ body:has(.flyer-viewer){overflow:hidden}
 .flyer-toolbar,.flyer-footer{
   display:flex;align-items:center;gap:8px;width:min(100%,760px);justify-self:center;padding:6px 10px
 }
-.flyer-toolbar h1{
-  flex:1;min-width:0;font-size:clamp(.92rem,2.8vw,1.24rem);letter-spacing:-.025em;
+.flyer-heading{flex:1;min-width:0}
+.flyer-heading small{display:block;font-size:.76rem;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flyer-toolbar h1{font-size:clamp(.92rem,2.8vw,1.24rem);letter-spacing:-.025em;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 }
 .flyer-toolbar button,.flyer-footer button{white-space:nowrap;padding:5px 9px;font-size:.9rem}
@@ -107,3 +108,27 @@ body:has(.flyer-viewer) #toast{bottom:calc(65px + env(safe-area-inset-bottom))}
   .brochure-controls .flyer-page-picker svg{display:none}
   .brochure-controls{gap:4px}
 }
+
+dialog.flyer-detail{
+  margin:auto auto max(10px,env(safe-area-inset-bottom));width:min(calc(100% - 20px),440px);
+  max-height:calc(100dvh - env(safe-area-inset-top) - 22px);padding:16px 18px 18px;
+  border-radius:20px;background:var(--surface)
+}
+.flyer-detail .cardhead{margin-bottom:10px}
+.flyer-detail .cardhead h2{overflow-wrap:anywhere;font-size:1.4rem}
+.flyer-detail .cardhead button{flex:none}
+.flyer-detail-crop{
+  position:relative;overflow:hidden;margin:0 auto 12px;border-radius:10px;background:var(--soft);
+  width:min(100%,19rem,calc(43dvh * var(--crop-ratio)));aspect-ratio:var(--crop-ratio)
+}
+.flyer-detail-crop img{position:absolute;max-width:none;height:auto;display:block}
+.flyer-detail-photo{display:block;max-width:min(100%,14rem);height:min(30dvh,12rem);object-fit:contain;margin:0 auto 10px}
+.flyer-detail-info{display:flex;flex-wrap:wrap;gap:6px 12px;color:var(--muted);margin-bottom:10px;font-size:.92rem}
+#flyer-selection-price:empty{display:none}
+.flyer-detail-actions{display:flex;gap:10px;align-items:center}
+.flyer-detail-actions>.primary{flex:1;min-height:48px}
+.flyer-stepper{display:flex;align-items:center;background:var(--soft);border-radius:12px;padding:2px}
+.flyer-stepper button{flex:none;border:0;background:transparent;color:var(--green)}
+.flyer-stepper button:disabled{opacity:.38}
+.flyer-stepper output{min-width:2.25rem;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.flyer-already{color:var(--green);font-weight:650}

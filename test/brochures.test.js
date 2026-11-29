@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {brochureImage,brochurePageIndex,matchesBrochure,brochureSwipeStep,mergeFlyerProducts} from '../app/brochures.js';
+import {brochureImage,brochurePageIndex,matchesBrochure,brochureSwipeStep,mergeFlyerProducts,flyerProductCrop} from '../app/brochures.js';
 import {parseLidlBook,parseSuedBook,parseSuedProducts} from '../scripts/import-brochures.mjs';
 import {parseLidl} from '../scripts/import-retailers.mjs';
 
@@ -97,4 +97,10 @@ test('ALDI übernimmt Artikelpositionen und führt OCR-Treffer am selben Produkt
   assert.equal(merged.length,2);
   assert.equal(merged[0].price,1.99);
   assert.equal(merged[0].width,40);
+});
+
+test('Produktausschnitte bleiben an den Seitenrändern innerhalb des Originals',()=>{
+  assert.deepEqual(flyerProductCrop({x:12,y:95,width:24,height:10}),
+    {left:0,top:88.5,width:25.5,height:11.5});
+  assert.equal(flyerProductCrop({x:45,y:30}),null);
 });
