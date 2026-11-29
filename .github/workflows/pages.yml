@@ -34,6 +34,11 @@ jobs:
         env:
           ALDI_PREVIOUS_URL: https://ts20190-dev.github.io/wochenkorb/aldi.json
         run: node scripts/import-aldi.mjs
+      - name: Update Lidl and EDEKA offers
+        continue-on-error: true
+        env:
+          RETAILER_PREVIOUS_URL: https://ts20190-dev.github.io/wochenkorb/retailer-offers.json
+        run: node scripts/import-retailers.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

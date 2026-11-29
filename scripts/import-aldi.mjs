@@ -1,6 +1,7 @@
 import {readFile, writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {normalizeOffer} from './import-offers.mjs';
+import {offerImageURL} from '../app/offer-images.js';
 
 const nord='https://www.aldi-nord.de/angebote.html';
 const sued='https://www.aldi-sued.de/angebote';
@@ -48,16 +49,7 @@ function normalized(edition,source,raw,additions={}) {
   } catch { return null; }
 }
 
-export function imageURL(source) {
-  if(typeof source!=='string') return '';
-  try {
-    const url=new URL(source);
-    const allowed=['s7g10.scene7.com','prd.an-pcm.com','dm.emea.cms.aldi.cx'];
-    if(url.protocol!=='https:'||!allowed.includes(url.hostname)) return '';
-    if(url.hostname==='s7g10.scene7.com') url.searchParams.set('wid','240');
-    return url.href;
-  } catch { return ''; }
-}
+export const imageURL=source=>offerImageURL('Aldi',source);
 export function parseNord(html,source=nord) {
   const {apiData}=scriptJSON(html,'__NEXT_DATA__').props.pageProps;
   const responses=typeof apiData==='string'?JSON.parse(apiData):apiData;

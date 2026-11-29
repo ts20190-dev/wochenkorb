@@ -71,3 +71,7 @@ Der Standort wird erst auf Wunsch abgefragt. Die App berechnet Entfernungen loka
 ### Registrierung
 
 Supabase sendet den Bestätigungslink an die eingegebene E-Mail-Adresse. Bei GitHub Pages muss die Site URL einschließlich Repository-Unterpfad in Supabase Auth konfiguriert sein. Der eingebaute Supabase-Maildienst kann Empfänger auf Projektmitglieder beschränken. Für normale Familienregistrierungen mit beliebigen E-Mail-Adressen braucht das Projekt in diesem Fall einen eigenen SMTP-Anbieter. Die App zeigt diese Einschränkung und bekannte Fehler im Formular an.
+
+### Lidl und EDEKA
+
+Der Pages-Workflow veröffentlicht außerdem Angebote aus dem regionalen Lidl-Prospektviewer für die Filiale an der Von-Raumer-Straße und aus den öffentlichen Angebotsseiten der drei EDEKA-Märkte in Dinkelsbühl. Der Lidl-Import prüft die Filialregion Waldenburg. Er kann nur Produktkarten mit Preis und Einzelbild übernehmen. Anzeigen, die der Viewer nur als Prospektseite bereitstellt, fehlen. Die im Lidl-Viewer veröffentlichten Preise bleiben als Prüfpreise gekennzeichnet. Die App nutzt unbestätigte Filialpreise und App-exklusive Angebote nicht für den automatischen Lebensmittelpreisvergleich. Filialgebundene Angebote werden nach ihrer PLZ gefiltert und einer konkreten Filiale zugeordnet. Produktbilder kommen direkt von den offiziellen Bildservern der jeweiligen Händler.

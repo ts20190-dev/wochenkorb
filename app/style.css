@@ -9,3 +9,4 @@
 .offer-visual{width:64px;height:64px;display:grid;place-items:center;position:relative;flex:none;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:26px}.offer-visual img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff}.offer-row>.grow{overflow-wrap:anywhere}#auth-status:empty,#market-status:empty{display:none}#auth-status{color:#8d331d}
 @media(max-width:380px){.offer-visual{width:52px;height:52px}.offer-row{gap:7px}}
 .market-branch{color:var(--muted);font-size:.88rem;margin:0 0 10px}.shopping-market{margin:-10px 0 5px}
+.produce-icon{position:relative;display:grid;place-items:center;min-height:46px;min-width:52px}.produce-icon img{position:absolute;inset:0 auto auto 0;width:52px;height:46px;object-fit:contain;border-radius:6px;background:#fff}

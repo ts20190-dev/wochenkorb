@@ -17,7 +17,7 @@ const hash=createHash('sha256');
 for(const entry of (await readdir(destination)).sort()) hash.update(await readFile(new URL(entry,destination)));
 const revision=hash.digest('hex').slice(0,12);
 const stamped=path=>path+'?v='+revision;
-const modules=['ui.js','data.js','engine.js','capture.js','markets.js','config.js'];
+const modules=['ui.js','data.js','engine.js','capture.js','markets.js','offer-images.js','config.js'];
 for(const entry of ['index.html','ui.js','data.js','sw.js']){
   const file=new URL(entry,destination);
   const content=await readFile(file,'utf8');

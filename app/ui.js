@@ -1,6 +1,7 @@
 import * as db from './data.js';
 import * as e from './engine.js';
 import {marketDirectory,nearbyMarkets,searchMarkets,locate} from './markets.js';
+import {offerImageURL} from './offer-images.js';
 import {recognize,barcodeFromImage,productName} from './capture.js';
 
 const $=id=>document.getElementById(id);
@@ -46,6 +47,10 @@ const section=(title,body,glyph='box',extra='')=>'<section class="card"><div cla
 const units=['Stk','g','ml'];
 const options=(values,selected)=>values.map(v=>'<option '+(v===selected?'selected':'')+'>'+esc(v)+'</option>').join('');
 let offers=[];
+const requestedZip=new URLSearchParams(location.hash.split('?')[1]??'').get('plz')??'';
+let regionHint=/^\d{5}$/.test(requestedZip)?requestedZip:'';
+let editionHint='';
+let offerMarket='';
 let shopping=false;
 let shoppingStore='';
 let showDone=false;
@@ -76,11 +81,14 @@ const groceryDepartments=[
 ];
 function storeForQuickAdd() { return route==='einkauf' && shoppingStore ? shoppingStore : settings().store; }
 function groceryTile(item) {
+  const image=offerImageURL(item.store,item.offerImage);
+  const illustration=productIcon(item.name,item.dept)+(image?'<img src="'+esc(image)+'" alt="" width="52" height="52" loading="lazy" decoding="async" referrerpolicy="no-referrer">':'');
   const info=metric(item.quantity,item.unit)+(item.price!=null?' · '+(item.estimate?'ca. ':'')+euro(item.price):'');
-  return '<article class="grocery-tile '+(item.done?'bought':'')+'"><button type="button" class="tile-toggle" data-action="toggle" data-id="'+esc(item.id)+'" aria-pressed="'+Boolean(item.done)+'" aria-label="'+esc(item.name+(item.done?' zurück auf die Liste':' abhaken'))+'"><span class="tile-mark" aria-hidden="true">'+(item.done?icon('check'):'')+'</span><span class="produce-icon" aria-hidden="true">'+productIcon(item.name,item.dept)+'</span><strong>'+esc(item.name)+'</strong><small>'+info+'</small>'+(item.availableFrom>e.today()?'<small>Ab '+date(item.availableFrom,{day:'numeric',month:'short'})+'</small>':'')+(item.done&&item.actor?'<small class="tile-actor">'+esc(item.actor)+'</small>':'')+'</button>'+(!shopping?'<button type="button" class="tile-edit" data-action="edit-list" data-id="'+esc(item.id)+'" aria-label="'+esc(item.name+' bearbeiten')+'">⋯</button>':'')+'</article>';
+  return '<article class="grocery-tile '+(item.done?'bought':'')+'"><button type="button" class="tile-toggle" data-action="toggle" data-id="'+esc(item.id)+'" aria-pressed="'+Boolean(item.done)+'" aria-label="'+esc(item.name+(item.done?' zurück auf die Liste':' abhaken'))+'"><span class="tile-mark" aria-hidden="true">'+(item.done?icon('check'):'')+'</span><span class="produce-icon" aria-hidden="true">'+illustration+'</span><strong>'+esc(item.name)+'</strong><small>'+info+'</small>'+(item.availableFrom>e.today()?'<small>Ab '+date(item.availableFrom,{day:'numeric',month:'short'})+'</small>':'')+(item.done&&item.actor?'<small class="tile-actor">'+esc(item.actor)+'</small>':'')+'</button>'+(!shopping?'<button type="button" class="tile-edit" data-action="edit-list" data-id="'+esc(item.id)+'" aria-label="'+esc(item.name+' bearbeiten')+'">⋯</button>':'')+'</article>';
 }
 let offerStore='';
-const selectedAldiEdition=()=>settings().aldiEdition??localStorage.getItem('wk:aldi-edition')??'';
+const selectedAldiEdition=()=>editionHint||(settings().aldiEdition??localStorage.getItem('wk:aldi-edition')??'');
+const offerRegion=()=>regionHint||settings().region||'';
 let nearby=[];
 let marketQuery='';
 let marketStatus='';
@@ -95,9 +103,13 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>$('toast').textContent='',4000);
 }
-const regionalOffers=()=>offers.filter(o=>(o.region==='bundesweit'||o.region===settings().region)&&(!o.edition||!selectedAldiEdition()||o.edition===selectedAldiEdition()));
+const regionalOffers=()=>offers.filter(o=>(o.region==='bundesweit'||o.region===offerRegion())&&(!o.edition||!selectedAldiEdition()||o.edition===selectedAldiEdition()));
 const listedOffers=()=>regionalOffers().filter(o=>o.end>=e.today()&&o.start<=e.shift(e.today(),7));
-const planningOffers=()=>regionalOffers().filter(o=>!o.edition||o.edition===selectedAldiEdition());
+const planningOffers=()=>regionalOffers().filter(o=>
+  (!o.edition||o.edition===selectedAldiEdition())
+  &&!o.condition&&!o.priceUnverified
+  &&(!o.marketId||settings().markets?.[o.store]?.id===o.marketId)
+);
 function weekStart(day) {
   const weekday=new Date(day+'T12:00:00').getDay();
   return e.shift(day,-((weekday+6)%7));
@@ -191,15 +203,19 @@ function pantryPage() {
     +section('Geschätzter Verbrauch',learned.length?learned.slice(0,12).map(p=>'<div class="row line"><div class="grow"><strong>'+esc(p.name)+'</strong><small>Rechnerischer Rest '+metric(p.estimated,p.unit)+' · '+Math.round(p.probability*100)+' % wahrscheinlich aufgebraucht</small></div>'+action('Bestand angeben','restock-scale',p.name)+'</div>').join(''):empty('Sobald ein Artikel an zwei verschiedenen Tagen gekauft wurde, erscheint hier eine Schätzung.'),'spark')+'</div>';
 }
 function offersPage() {
-  const visible=listedOffers().filter(o=>(!offerStore||o.store===offerStore)&&e.normalize(o.name).includes(e.normalize(offerQuery)));
+  const matching=listedOffers().filter(o=>(!offerStore||o.store===offerStore)&&e.normalize(o.name).includes(e.normalize(offerQuery)));
+  const branches=[...new Map(matching.filter(o=>o.marketId).map(o=>[o.marketId,[o.marketName,o.marketId]])).values()];
+  const visible=matching.filter(o=>!offerMarket||o.marketId===offerMarket);
+  const marketFilter=offerStore&&branches.length>1?'<div class="store-tabs" aria-label="Filiale">'+[['Alle Filialen',''],...branches].map(([name,id])=>action(esc(name),'offer-market-filter',id,offerMarket===id?'selected':'')).join('')+'</div>':'';
   const current=visible.filter(o=>o.start<=e.today());
   const upcoming=visible.filter(o=>o.start>e.today());
   const learned=new Set(e.consumption(purchases(),stock()).map(p=>e.normalize(p.name)));
   const bulk=vacation()?[]:current.filter(o=>learned.has(e.normalize(o.name))&&Number(o.shelfDays)>=14&&purchases().some(p=>e.normalize(p.name)===e.normalize(o.name)&&p.unit===o.unit&&p.quantity>0&&p.price/p.quantity>o.price/o.size));
   const markets='<div class="store-tabs" aria-label="Supermarkt">'+['',...e.stores].map(s=>action(s||'Alle Märkte','offer-filter',s,offerStore===s?'selected':'')).join('')+'</div>';
   const editions='<div class="store-tabs" aria-label="ALDI-Region">'+['','Nord','Süd'].map(s=>action(s?'ALDI '+s:'Nord &amp; Süd','aldi-edition',s,selectedAldiEdition()===s?'selected':'')).join('')+'</div>';
-  return head('Angebote','Aktuelle und angekündigte Aktionen',action('Märkte in meiner Nähe','markets'))
-    +markets+((!offerStore||offerStore==='Aldi')?editions:'')
+  return head('Angebote','Aktuelle und angekündigte Aktionen'+(offerRegion()?' · PLZ '+esc(offerRegion()):''),action('Märkte in meiner Nähe','markets'))
+    +(regionHint?'<div class="actions section">'+action('PLZ '+esc(regionHint)+' übernehmen','apply-region',regionHint,'soft')+'</div>':'')
+    +markets+marketFilter+((!offerStore||offerStore==='Aldi')?editions:'')
     +'<form id="offer-search" class="quick"><input name="query" type="search" aria-label="Angebote suchen" placeholder="Angebote suchen …" value="'+esc(offerQuery)+'"><button>Suchen</button></form><div class="stack">'
     +(bulk.length?section('Für den Vorrat',bulk.map(offerLine).join(''),'box'):'')
     +(current.length?section('Jetzt im Angebot',current.map(offerLine).join(''),'tag'):'')
@@ -208,18 +224,14 @@ function offersPage() {
     +((!offerStore||offerStore==='Aldi')?'<p class="muted">ALDI-Angebote · <a href="https://www.aldi-nord.de/angebote.html" target="_blank" rel="noreferrer">Quelle Nord</a> · <a href="https://www.aldi-sued.de/angebote" target="_blank" rel="noreferrer">Quelle Süd</a></p>':'')+'</div>';
 }
 function offerLine(o) {
-  const store=o.edition?'ALDI '+o.edition:o.store;
+  const store=o.marketName??(o.edition?'ALDI '+o.edition:o.store);
   const timing=o.start>e.today()||o.fromOnly?'ab '+date(o.start,{day:'numeric',month:'short'}):'bis '+date(o.end,{day:'numeric',month:'short'});
-  let image='';
-  try {
-    const url=new URL(o.image);
-    if(url.protocol==='https:'&&['s7g10.scene7.com','prd.an-pcm.com','dm.emea.cms.aldi.cx'].includes(url.hostname)) image=url.href;
-  } catch { /* Offers can omit a photo. */ }
+  const image=offerImageURL(o.store,o.image);
   const visual='<span class="offer-visual" aria-hidden="true"><span>'+productIcon(o.name)+'</span>'+(image?'<img src="'+esc(image)+'" alt="" width="64" height="64" loading="lazy" decoding="async" referrerpolicy="no-referrer">':'')+'</span>';
-  return '<div class="row line offer-row">'+visual+'<div class="grow"><strong>'+esc(o.name)+'</strong><small>'+esc(store)+' · '+metric(o.size,o.unit)+' · '+timing+'</small></div><span class="price">'+euro(Number(o.price))+'</span>'+iconButton('Zur Liste hinzufügen','plus','offer-add',o.id)+'</div>';
+  return '<div class="row line offer-row">'+visual+'<div class="grow"><strong>'+esc(o.name)+'</strong><small>'+esc(store)+' · '+metric(o.size,o.unit)+' · '+timing+'</small>'+(o.condition?'<small>'+esc(o.condition)+'</small>':'')+'</div><span class="price">'+euro(Number(o.price))+'</span>'+iconButton('Zur Liste hinzufügen','plus','offer-add',o.id)+'</div>';
 }
 function render() {
-  route=location.hash.slice(1);
+  route=location.hash.slice(1).split('?')[0];
   if(!tabs.some(t=>t[0]===route)) route='heute';
   const nav=tabs.map(([id,label,glyph])=>'<a href="#'+id+'" '+(route===id?'aria-current="page"':'')+'>'+icon(glyph)+'<span>'+label+'</span></a>').join('');
   $('side').innerHTML=nav; $('bottom').innerHTML=nav;
@@ -279,6 +291,7 @@ function marketDialog() {
     +'<form id="market-search"><div class="quick"><input type="search" aria-label="Ort oder PLZ" name="query" value="'+esc(marketQuery)+'" placeholder="Ort oder PLZ eingeben" required maxlength="70"><button>Suchen</button></div></form>'
     +'<p id="market-status" role="status" class="muted">'+esc(marketStatus)+'</p>'
     +(selected.length?'<p class="muted">Ausgewählt: '+selected.map(row=>esc((row.edition?'ALDI '+row.edition:row.name)+' · '+(row.city||row.postcode||row.address))).join(', ')+'</p>':'')
+    +(nearby.length&&/^\d{5}$/.test(marketQuery)?action('Angebote für '+esc(marketQuery)+' anzeigen','apply-region',marketQuery):'')
     +cards+'<label>ALDI-Angebotsregion<select id="manual-edition"><option value="">Nord &amp; Süd anzeigen</option>'+['Nord','Süd'].map(region=>'<option value="'+region+'" '+(selectedAldiEdition()===region?'selected':'')+'>ALDI '+region+'</option>').join('')+'</select></label>'
     +'<small>Entfernungen sind Luftlinie. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap-Mitwirkende</a></small></div>');
 }
@@ -299,6 +312,7 @@ async function findMarkets(query) {
   if(dialog.open&&$('market-status')) marketDialog();
 }
 function chooseEdition(edition) {
+  editionHint='';
   const saved=db.get('settings','family')??{};
   db.put('settings','family',{...saved,aldiEdition:edition});
 }
@@ -348,7 +362,10 @@ function optimize(start, through=e.shift(start,6)) {
     for(const line of result.lines){
       const planKey=start+'|'+e.normalize(line.name)+'|'+line.unit;
       const existing=items().find(i=>i.planKey===planKey);
-      if(!existing?.done) db.put('list',existing?.id??planKey,{...line,planKey,done:false});
+      if(!existing?.done) {
+        const offerImage=offers.find(o=>o.id===line.offerId)?.image;
+        db.put('list',existing?.id??planKey,{...line,planKey,done:false,...(offerImage?{offerImage}:{})});
+      }
     }
     dialog.close(); location.hash='einkauf'; toast('Einkaufsliste aktualisiert');
   });
@@ -417,12 +434,20 @@ document.addEventListener('click',async event=>{
     if(task==='account') account();
     if(task==='markets') marketDialog();
     if(task==='locate') await findMarkets('');
+    if(task==='apply-region'){
+      const saved=db.get('settings','family')??{};
+      const edition=nearby.find(row=>row.chain==='Aldi'&&row.postcode===id&&row.edition)?.edition||(regionHint===id?editionHint:'');
+      regionHint='';editionHint='';offerMarket='';
+      db.put('settings','family',{...saved,region:id,...(edition?{aldiEdition:edition}:{})});
+      dialog.close();location.hash='angebote';
+    }
     if(task==='select-market'){
       const row=nearby.find(market=>market.id===id);
       if(row){
         const saved=db.get('settings','family')??{};
         const {id,chain,name,edition,postcode,city,address}=row;
         const branch={id,chain,name,edition,postcode,city,address};
+        regionHint='';editionHint='';offerMarket='';
         db.put('settings','family',{...saved,store:chain,region:postcode||saved.region||'',markets:{...saved.markets,[chain]:branch},...(edition?{aldiEdition:edition}:{})});
         marketStatus=row.name+' ausgewählt. Artikel ohne Marktzuordnung gehen standardmäßig auf diesen Markt.';
         marketDialog();
@@ -460,7 +485,7 @@ document.addEventListener('click',async event=>{
       if(item?.done&&!item.deleted) db.put('list',id,{...item,done:false});
       else render();
     }
-    if(task==='open-offers'){dialog.close();offerStore='Aldi';}
+    if(task==='open-offers'){dialog.close();offerStore='Aldi';offerMarket='';}
     if(task==='save-plan'&&pendingPlan){
       const {start,plan}=pendingPlan;
       pendingPlan=null;
@@ -510,9 +535,15 @@ document.addEventListener('click',async event=>{
       }
       dialog.close();toast('Bestandseinschätzung gespeichert');
     }
-    if(task==='offer-filter'){offerStore=id;render();}
+    if(task==='offer-filter'){
+      offerStore=id;
+      const branch=settings().markets?.[id]?.id;
+      offerMarket=branch&&listedOffers().some(o=>o.marketId===branch)?branch:'';
+      render();
+    }
+    if(task==='offer-market-filter'){offerMarket=id;render();}
     if(task==='aldi-edition') chooseEdition(id);
-    if(task==='offer-add'){const o=listedOffers().find(o=>o.id===id);if(o)add(o.name,{store:o.store,quantity:Number(o.size),unit:o.unit,price:Number(o.price),availableFrom:o.start,offerId:o.id,offerEdition:o.edition});}
+    if(task==='offer-add'){const o=listedOffers().find(o=>o.id===id);if(o)add(o.name,{store:o.store,quantity:Number(o.size),unit:o.unit,price:Number(o.price),availableFrom:o.start,offerId:o.id,offerEdition:o.edition,offerImage:o.image});}
     if(task==='invite'){
       const code=await db.invite();
       modal('Familie einladen','<p>Dieser Code ist einmalig und zwei Tage gültig.</p>'+field('Einladungscode','code',code,'text','readonly')+action('Code kopieren','copy',code));
@@ -523,7 +554,7 @@ document.addEventListener('click',async event=>{
 });
 $('account').addEventListener('click',account);
 main.addEventListener('error',event=>{
-  if(event.target.matches('.offer-visual img')) event.target.remove();
+  if(event.target.matches('.offer-visual img, .produce-icon img')) event.target.remove();
 },true);
 dialog.addEventListener('change',async event=>{
   if(event.target.id==='manual-edition'){
@@ -574,6 +605,7 @@ dialog.addEventListener('submit',async event=>{
       await db.join(data.name.trim(),data.code.trim());account();return;
     }
     if(form.id==='settings'){
+      regionHint='';editionHint='';offerMarket='';
       for(const key of ['budget','portions','effort','maxStores']) data[key]=Number(data[key]);
       db.put('settings','family',{...db.get('settings','family'),...data,region:data.region.trim()});toast('Einstellungen gespeichert');
     }
@@ -641,7 +673,17 @@ db.subscribe(()=>{
 });
 db.initialize();
 render();
-async function loadOffers(){offers=await db.marketOffers();offersLoaded=true;render();}
+async function loadOffers(){
+  const local=fetch('./retailer-offers.json',{cache:'no-store'}).then(response=>response.ok?response.json():[]).catch(()=>[]);
+  const [rows,extra]=await Promise.all([db.marketOffers(),local]);
+  offers=[...new Map([...rows,...(Array.isArray(extra)?extra:[])].map(row=>[row.id,row])).values()];
+  offersLoaded=true;
+  render();
+}
+if(regionHint) void marketDirectory().then(directory=>{
+  const match=searchMarkets(directory,regionHint).find(row=>row.chain==='Aldi'&&row.postcode===regionHint&&row.edition);
+  if(match){editionHint=match.edition;render();}
+}).catch(()=>{});
 void loadOffers();
 window.addEventListener('online',loadOffers);
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
