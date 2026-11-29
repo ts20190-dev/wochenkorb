@@ -32,3 +32,11 @@ export function closestBrochureItem(items,x,y) {
   return (insideRetailerArea.length?insideRetailerArea:closeToLabel)
     .sort((a,b)=>(a.dx**2+a.dy**2)-(b.dx**2+b.dy**2))[0]?.item;
 }
+
+export function brochureSwipeStep(dx,dy,duration,width) {
+  const distance=Math.abs(dx);
+  const threshold=Math.max(48,Math.min(108,width*.18));
+  const quickFlick=duration<220&&distance>=28&&distance/Math.max(1,duration)>=.35;
+  if(distance<Math.abs(dy)*1.25||(distance<threshold&&!quickFlick)) return 0;
+  return dx<0?1:-1;
+}

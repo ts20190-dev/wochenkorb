@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {brochureImage,brochurePageIndex,matchesBrochure} from '../app/brochures.js';
+import {brochureImage,brochurePageIndex,matchesBrochure,brochureSwipeStep} from '../app/brochures.js';
 import {parseLidlBook,parseSuedBook} from '../scripts/import-brochures.mjs';
 import {parseLidl} from '../scripts/import-retailers.mjs';
 
@@ -68,4 +68,13 @@ test('Ein Tipp im Händlerbereich hat Vorrang und leere Stellen bleiben ohne Tre
   assert.equal(closestBrochureItem([offer,ocr],60,45),ocr);
   assert.equal(closestBrochureItem([offer,ocr],62,46),undefined);
   assert.equal(closestBrochureItem([{name:'Ohne Bildposition'}],30,30),undefined);
+});
+
+test('Prospekte blättern nur bei einem deutlichen horizontalen Wischen',()=>{
+  assert.equal(brochureSwipeStep(-110,18,420,390),1);
+  assert.equal(brochureSwipeStep(115,-20,400,390),-1);
+  assert.equal(brochureSwipeStep(-36,4,75,390),1);
+  assert.equal(brochureSwipeStep(-36,4,310,390),0);
+  assert.equal(brochureSwipeStep(-91,105,225,390),0);
+  assert.equal(brochureSwipeStep(0,1,35,390),0);
 });
