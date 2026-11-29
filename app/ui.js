@@ -1430,7 +1430,7 @@ async function loadBrochures(){
   brochuresLoaded=true;
   render();
   const lookup=await fetch('./brochure-ocr.json',{cache:'no-store'}).then(response=>response.ok?response.json():null).catch(()=>null);
-  brochureScans=[1,2].includes(lookup?.revision)&&lookup.pages?lookup.pages:{};
+  brochureScans=[1,2,3].includes(lookup?.revision)&&lookup.pages?lookup.pages:{};
   scansLoaded=true;
   render();
 }
