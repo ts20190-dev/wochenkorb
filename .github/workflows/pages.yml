@@ -19,7 +19,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,7 +47,7 @@ jobs:
         run: node scripts/import-brochures.mjs
       - name: Install German brochure OCR
         continue-on-error: true
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng
       - name: Index brochure products
         continue-on-error: true
         env:
