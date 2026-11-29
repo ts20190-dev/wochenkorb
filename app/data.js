@@ -152,13 +152,18 @@ export async function invite() {
   return data;
 }
 export async function marketOffers() {
-  const local=await fetch('./offers.json',{cache:'no-store'}).then(r=>r.ok?r.json():[]).catch(()=>[]);
-  if(!configOk || !navigator.onLine) return local;
+  const readOffers=path=>fetch(path,{cache:'no-store'}).then(async response=>{
+    const data=response.ok?await response.json():[];
+    return Array.isArray(data)?data:[];
+  }).catch(()=>[]);
+  const [local,aldi]=await Promise.all([readOffers('./offers.json'),readOffers('./aldi.json')]);
+  const published=[...local,...aldi];
+  if(!configOk || !navigator.onLine) return published;
   try {
     const db=await client();
     const {data,error}=await db.from('offers').select('id,store,name,unit,size,price,start,end,region,shelfDays,source').gte('end',new Date().toISOString().slice(0,10)).limit(1000);
-    return error ? local : data;
-  } catch { return local; }
+    return error ? published : [...new Map([...published,...data].map(row=>[row.id,row])).values()];
+  } catch { return published; }
 }
 export function initialize() {
   if(configOk && navigator.onLine) void restore().catch(()=>{status='Anmeldung derzeit nicht erreichbar';notify();});

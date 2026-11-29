@@ -46,7 +46,40 @@ const units=['Stk','g','ml'];
 const options=(values,selected)=>values.map(v=>'<option '+(v===selected?'selected':'')+'>'+esc(v)+'</option>').join('');
 let offers=[];
 let shopping=false;
+let shoppingStore='';
+let showDone=false;
+const commonProducts=['Milch','Bananen','Eier','Brot','Tomaten','Nudeln','Äpfel','Naturjoghurt'];
+const productIcons=[
+  [/milch|haferdrink/u,'🥛'],[/joghurt|quark|skyr/u,'🥣'],[/kase|käse|mozzarella|gouda|parmesan/u,'🧀'],
+  [/banane/u,'🍌'],[/tomate/u,'🍅'],[/apfel|äpfel/u,'🍎'],[/gurke/u,'🥒'],[/karotte|möhre/u,'🥕'],
+  [/kartoffel/u,'🥔'],[/zwiebel/u,'🧅'],[/brokkoli/u,'🥦'],[/salat/u,'🥬'],[/zitrone/u,'🍋'],
+  [/erdbeer/u,'🍓'],[/orange|mandarine/u,'🍊'],[/birne/u,'🍐'],[/brot|brötchen|toast/u,'🍞'],
+  [/\bei(er)?\b/u,'🥚'],[/nudel|pasta|spaghetti/u,'🍝'],[/reis/u,'🍚'],[/lachs|fisch/u,'🐟'],
+  [/hähnchen|huhn/u,'🍗'],[/wasser/u,'💧'],[/kaffee/u,'☕'],[/schokolade/u,'🍫'],[/bohnen|linsen/u,'🫘']
+];
+const departmentIcons=['🥬','🥖','🥛','🥫','🧊','🧃','🧽','🛒'];
+function productIcon(name,department) {
+  const normalized=e.normalize(name);
+  return productIcons.find(([pattern])=>pattern.test(normalized))?.[1] ?? departmentIcons[e.departments.indexOf(department)] ?? '🛒';
+}
+const groceryDepartments=[
+  /banan|apfel|äpfel|tomat|gurk|karott|möhr|kartoff|zwieb|brokkoli|salat|zitrone|erdbeer|orange|mandarin|birne|paprika|avocado|zucchini/u,
+  /brot|brötch|toast|backwar/u,
+  /milch|joghurt|quark|skyr|käse|mozzarella|gouda|parmesan|\bei(er)?\b|butter|lachs|hähnchen/u,
+  /nudel|pasta|reis|mehl|bohn|linsen|kaffee|schokolade|zucker|couscous/u,
+  /tiefkühl|\btk\b|speiseeis/u,
+  /wasser|saft|limo|bier|wein/u,
+  /reiniger|papier|seife|waschmittel/u
+];
+function storeForQuickAdd() { return route==='einkauf' && shoppingStore ? shoppingStore : settings().store; }
+function groceryTile(item) {
+  const info=metric(item.quantity,item.unit)+(item.price!=null?' · '+(item.estimate?'ca. ':'')+euro(item.price):'');
+  return '<article class="grocery-tile '+(item.done?'bought':'')+'"><button type="button" class="tile-toggle" data-action="toggle" data-id="'+esc(item.id)+'" aria-pressed="'+Boolean(item.done)+'" aria-label="'+esc(item.name+(item.done?' zurück auf die Liste':' abhaken'))+'"><span class="tile-mark" aria-hidden="true">'+(item.done?icon('check'):'')+'</span><span class="produce-icon" aria-hidden="true">'+productIcon(item.name,item.dept)+'</span><strong>'+esc(item.name)+'</strong><small>'+info+'</small>'+(item.availableFrom>e.today()?'<small>Ab '+date(item.availableFrom,{day:'numeric',month:'short'})+'</small>':'')+(item.done&&item.actor?'<small class="tile-actor">'+esc(item.actor)+'</small>':'')+'</button>'+(!shopping?'<button type="button" class="tile-edit" data-action="edit-list" data-id="'+esc(item.id)+'" aria-label="'+esc(item.name+' bearbeiten')+'">⋯</button>':'')+'</article>';
+}
 let offerStore='';
+let aldiEdition=localStorage.getItem('wk:aldi-edition')??'';
+let offerQuery='';
+let offersLoaded=false;
 let viewWeek=e.today();
 let toastTimer;
 let route='';
@@ -56,7 +89,9 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>$('toast').textContent='',4000);
 }
-const active=()=>e.activeOffers(offers).filter(o=>o.region==='bundesweit'||o.region===settings().region);
+const regionalOffers=()=>offers.filter(o=>(o.region==='bundesweit'||o.region===settings().region)&&(!o.edition||!aldiEdition||o.edition===aldiEdition));
+const listedOffers=()=>regionalOffers().filter(o=>o.end>=e.today()&&o.start<=e.shift(e.today(),7));
+const planningOffers=()=>regionalOffers().filter(o=>!o.edition||o.edition===aldiEdition);
 function weekStart(day) {
   const weekday=new Date(day+'T12:00:00').getDay();
   return e.shift(day,-((weekday+6)%7));
@@ -90,16 +125,32 @@ function home() {
     + (expiring.length&&!vacation()?section('Bald verbrauchen',expiring.slice(0,4).map(p=>'<div class="line row"><strong>'+esc(p.name)+'</strong><small>'+date(p.expiry,{day:'numeric',month:'short'})+'</small></div>').join(''),'box','<a class="linkbtn" href="#vorrat">Vorrat öffnen</a>'):'')+'</div>';
 }
 function shoppingPage() {
-  const rows=items(), count=rows.filter(i=>i.done).length, sum=rows.filter(i=>!i.done).reduce((n,i)=>n+(i.price??0),0);
-  const spent=purchases().filter(p=>p.day>=weekStart(e.today())&&p.day<=e.today()).reduce((n,p)=>n+p.price,0);
-  const groups=[...new Set(rows.map(i=>i.store))];
-  return head(shopping?'Einkaufsmodus':'Einkaufsliste',rows.length?count+' von '+rows.length+' erledigt':'Deine Liste wird auf diesem Gerät gespeichert.',action(shopping?'Modus beenden':'Einkaufsmodus','shopping','','primary'))
-    +'<div class="'+(shopping?'shopping':'')+' stack">'+(!shopping?section('Artikel',quick()+'<div class="actions">'+action('Details hinzufügen','edit-list')+action('Diktieren','voice')+action('Barcode','barcode')+(count?action('Erledigte entfernen','clear-done'):'')+'</div>','basket'):'')
-    +((rows.length||spent)?'<div class="card"><div class="spread"><strong>Wochenbudget · '+euro(settings().budget)+'</strong><span>'+euro(spent)+' ausgegeben</span></div><div class="progress" aria-label="Budgetfortschritt"><div style="width:'+Math.min(100,(spent+sum)/settings().budget*100)+'%"></div></div><small>'+euro(sum)+' für offene Artikel mit Preis geplant.'+((spent+sum)>settings().budget?' Das Wochenbudget wäre damit überschritten.':'')+'</small></div>':'')
-    +groups.map(store=>section(esc(store),e.departments.map(dept=>{
-      const matches=rows.filter(i=>i.store===store&&i.dept===dept);
-      return matches.length?'<h3 class="section">'+esc(dept)+'</h3>'+matches.map(i=>listLine(i)).join(''):'';
-    }).join(''),'basket')).join('')+(rows.length?'':empty('Hier erscheinen deine Einkaufsartikel.'))+'</div>';
+  const allItems=items();
+  const selected=allItems.filter(item=>!shoppingStore||item.store===shoppingStore);
+  const open=selected.filter(item=>!item.done);
+  const done=selected.filter(item=>item.done);
+  const sum=allItems.filter(item=>!item.done).reduce((total,item)=>total+(item.price??0),0);
+  const spent=purchases().filter(p=>p.day>=weekStart(e.today())&&p.day<=e.today()).reduce((total,p)=>total+p.price,0);
+  const stores=[...new Set([...e.stores,...allItems.map(item=>item.store).filter(Boolean)])];
+  const groups=(shoppingStore?[shoppingStore]:stores).map(store=>{
+    const departments=e.departments.map(dept=>{
+      const products=open.filter(item=>item.store===store&&(e.departments.includes(item.dept)?item.dept:'Sonstiges')===dept);
+      return products.length?'<div class="grocery-dept"><h3>'+esc(dept)+'</h3><div class="grocery-grid">'+products.map(groceryTile).join('')+'</div></div>':'';
+    }).join('');
+    return departments?'<section class="grocery-group">'+(shoppingStore?'':'<h2>'+esc(store)+'</h2>')+departments+'</section>':'';
+  }).join('');
+  const recent=[...db.all('purchase'),...allItems].sort((a,b)=>(b.updated_at||'').localeCompare(a.updated_at||''));
+  const alreadyOpen=new Set(open.map(item=>e.normalize(item.name)));
+  const suggestions=[...new Map([...commonProducts,...recent.map(item=>item.name)].map(name=>[e.normalize(name),name])).values()];
+  const favorites=[...new Set([...recent.map(item=>e.normalize(item.name)),...commonProducts.map(e.normalize)])]
+    .filter(name=>!alreadyOpen.has(name)).slice(0,8).map(name=>suggestions.find(label=>e.normalize(label)===name));
+  return '<div class="list-view">'+head(shopping?'Im Einkauf':'Einkaufsliste',selected.length?open.length+' offen · '+done.length+' im Korb':'',action(shopping?'Einkauf beenden':'Einkaufsmodus','shopping','','primary'))
+    +'<div class="store-tabs" aria-label="Nach Markt filtern">'+['',...stores].map(store=>action(esc(store||'Alle Märkte'),'shopping-store',store,store===shoppingStore?'selected':'')).join('')+'</div>'
+    +(!shopping?'<section class="grocery-add">'+quick()+'<div class="capture-actions">'+iconButton('Artikel diktieren','mic','voice')+iconButton('Barcode scannen','scan','barcode')+iconButton('Mit Details hinzufügen','plus','edit-list')+'</div></section>':'')
+    +(groups||'<div class="grocery-empty"><span aria-hidden="true">🧺</span><h2>'+(done.length?'Alles im Korb':'Deine Liste ist leer')+'</h2>'+(shopping?'':'<p>Füge oben einen Artikel hinzu oder wähle einen Vorschlag.</p>')+'</div>')
+    +(!shopping&&favorites.length?'<section class="grocery-shortcuts"><h2>Schnell hinzufügen</h2><div class="quick-products">'+favorites.map(name=>action('<span aria-hidden="true">'+productIcon(name)+'</span>'+esc(name),'quick-product',name)).join('')+'</div></section>':'')
+    +(done.length?'<section class="grocery-finished"><div class="spread">'+action((showDone?'Ausblenden':'Im Korb anzeigen')+' ('+done.length+')','show-done')+(showDone&&!shopping?action('Erledigte entfernen','clear-done'):'')+'</div>'+(showDone?'<div class="grocery-grid">'+done.map(groceryTile).join('')+'</div>':'')+'</section>':'')
+    +(!shopping&&(allItems.length||spent)?'<p class="list-budget">'+euro(spent)+' ausgegeben · '+euro(sum)+' geplant · '+euro(settings().budget)+' Wochenbudget'+(spent+sum>settings().budget?' · Budget überschritten':'')+'</p>':'')+'</div>';
 }
 function planPage() {
   const monday=weekStart(viewWeek);
@@ -122,16 +173,26 @@ function pantryPage() {
     +section('Geschätzter Verbrauch',learned.length?learned.slice(0,12).map(p=>'<div class="row line"><div class="grow"><strong>'+esc(p.name)+'</strong><small>Rechnerischer Rest '+metric(p.estimated,p.unit)+' · '+Math.round(p.probability*100)+' % wahrscheinlich aufgebraucht</small></div>'+action('Bestand angeben','restock-scale',p.name)+'</div>').join(''):empty('Sobald ein Artikel an zwei verschiedenen Tagen gekauft wurde, erscheint hier eine Schätzung.'),'spark')+'</div>';
 }
 function offersPage() {
-  const visible=active().filter(o=>!offerStore||o.store===offerStore);
+  const visible=listedOffers().filter(o=>(!offerStore||o.store===offerStore)&&e.normalize(o.name).includes(e.normalize(offerQuery)));
+  const current=visible.filter(o=>o.start<=e.today());
+  const upcoming=visible.filter(o=>o.start>e.today());
   const learned=new Set(e.consumption(purchases(),stock()).map(p=>e.normalize(p.name)));
-  const bulk=vacation()?[]:visible.filter(o=>learned.has(e.normalize(o.name))&&Number(o.shelfDays)>=14&&purchases().some(p=>e.normalize(p.name)===e.normalize(o.name)&&p.unit===o.unit&&p.quantity>0&&p.price/p.quantity>o.price/o.size));
-  return head('Angebote','Aldi, Lidl und Edeka · '+esc(settings().region||'bundesweit'),action('Region ändern','account'))
-    +'<div class="pillstrip section">'+['',...e.stores].map(s=>action(s||'Alle','offer-filter',s,offerStore===s?'primary':'soft')).join('')+'</div><div class="stack">'
+  const bulk=vacation()?[]:current.filter(o=>learned.has(e.normalize(o.name))&&Number(o.shelfDays)>=14&&purchases().some(p=>e.normalize(p.name)===e.normalize(o.name)&&p.unit===o.unit&&p.quantity>0&&p.price/p.quantity>o.price/o.size));
+  const markets='<div class="store-tabs" aria-label="Supermarkt">'+['',...e.stores].map(s=>action(s||'Alle Märkte','offer-filter',s,offerStore===s?'selected':'')).join('')+'</div>';
+  const editions='<div class="store-tabs" aria-label="ALDI-Region">'+['','Nord','Süd'].map(s=>action(s?'ALDI '+s:'Nord &amp; Süd','aldi-edition',s,aldiEdition===s?'selected':'')).join('')+'</div>';
+  return head('Angebote','Aktuelle und angekündigte Aktionen',action('Region ändern','account'))
+    +markets+((!offerStore||offerStore==='Aldi')?editions:'')
+    +'<form id="offer-search" class="quick"><input name="query" type="search" aria-label="Angebote suchen" placeholder="Angebote suchen …" value="'+esc(offerQuery)+'"><button>Suchen</button></form><div class="stack">'
     +(bulk.length?section('Für den Vorrat',bulk.map(offerLine).join(''),'box'):'')
-    +section('Aktuelle Angebote',visible.length?visible.map(offerLine).join(''):empty('Für diese Auswahl sind aktuell keine Angebote aus eingerichteten Quellen verfügbar.'),'tag')+'</div>';
+    +(current.length?section('Jetzt im Angebot',current.map(offerLine).join(''),'tag'):'')
+    +(upcoming.length?section('In den nächsten 7 Tagen',upcoming.map(offerLine).join(''),'calendar'):'')
+    +(!visible.length?section('Angebote',empty(!offersLoaded?'Angebote werden geladen …':'Für diese Auswahl sind aktuell keine Angebote verfügbar.'),'tag'):'')
+    +((!offerStore||offerStore==='Aldi')?'<p class="muted">ALDI-Angebote · <a href="https://www.aldi-nord.de/angebote.html" target="_blank" rel="noreferrer">Quelle Nord</a> · <a href="https://www.aldi-sued.de/angebote" target="_blank" rel="noreferrer">Quelle Süd</a></p>':'')+'</div>';
 }
 function offerLine(o) {
-  return '<div class="row line"><div class="grow"><strong>'+esc(o.name)+'</strong><small>'+esc(o.store)+' · '+metric(o.size,o.unit)+' · bis '+date(o.end,{day:'numeric',month:'short'})+'</small></div><span class="price">'+euro(Number(o.price))+'</span>'+iconButton('Zur Liste hinzufügen','plus','offer-add',o.id)+'</div>';
+  const store=o.edition?'ALDI '+o.edition:o.store;
+  const timing=o.start>e.today()||o.fromOnly?'ab '+date(o.start,{day:'numeric',month:'short'}):'bis '+date(o.end,{day:'numeric',month:'short'});
+  return '<div class="row line"><span class="tileicon" aria-hidden="true">'+productIcon(o.name)+'</span><div class="grow"><strong>'+esc(o.name)+'</strong><small>'+esc(store)+' · '+metric(o.size,o.unit)+' · '+timing+'</small></div><span class="price">'+euro(Number(o.price))+'</span>'+iconButton('Zur Liste hinzufügen','plus','offer-add',o.id)+'</div>';
 }
 function render() {
   route=location.hash.slice(1);
@@ -167,7 +228,7 @@ function edit(kind,id) {
   const row=db.get(kind,id)??{};
   modal(kind==='list'?'Einkaufsartikel':'Vorrat eintragen','<form id="edit" data-kind="'+kind+'" data-id="'+esc(id)+'">'
     +field('Artikel','name',row.name,'text','required maxlength="100"')+'<div class="formgrid">'+field('Menge','quantity',row.quantity??1,'number',numeric)+select('Einheit','unit',units,row.unit??'Stk')+'</div>'
-    +(kind==='list'?select('Markt','store',e.stores,row.store??settings().store)+select('Abteilung','dept',e.departments,row.dept??'Sonstiges')+field('Gesamtpreis (€)','price',row.price,'number','min="0" max="100000" step=".01"'):field('Haltbar bis','expiry',row.expiry,'date'))
+    +(kind==='list'?select('Markt','store',e.stores,row.store??storeForQuickAdd())+select('Abteilung','dept',e.departments,row.dept??'Sonstiges')+field('Gesamtpreis (€)','price',row.price,'number','min="0" max="100000" step=".01"'):field('Haltbar bis','expiry',row.expiry,'date'))
     +'<div class="actions">'+button('Speichern')+(id?action('Löschen','delete-'+kind,id):'')+'</div></form>');
 }
 function planDialog() {
@@ -199,7 +260,7 @@ function optimize(start, through=e.shift(start,6)) {
   const booked=items().filter(i=>!i.planKey).reduce((n,i)=>n+(i.price??0),0);
   const plan=meals().filter(m=>m.day>=start&&m.day<=through&&!m.cooked);
   const needs=e.withRecentPrices(e.needsForPlan(plan,stock()),purchases(),s.store);
-  const result=e.optimize(needs,active(),Math.max(0,s.budget-booked),s.maxStores,s.store);
+  const result=e.optimize(needs,planningOffers(),Math.max(0,s.budget-booked),s.maxStores,s.store,start>e.today()?start:e.today());
   modal('Einkaufsvorschlag','<div class="stack"><p>'+result.count+' Märkte · ca. '+euro(result.total)+' für die Gerichte</p>'+(booked+result.total>s.budget?'<p>Mit vorhandenen Artikeln liegt der geschätzte Einkauf über dem Wochenbudget.</p>':'')
     +(result.lines.length?result.lines.map(l=>'<div class="row line"><div class="grow"><strong>'+esc(l.name)+'</strong><small>'+esc(l.store)+' · '+l.packs+' Packung(en), '+metric(l.quantity,l.unit)+'</small></div><span>'+euro(l.price)+'</span></div>').join('')+action('Zur Einkaufsliste übernehmen','apply-opt','','primary'):empty('Für diese Tage fehlen keine Zutaten.'))+'</div>');
   dialog.querySelector('[data-action="apply-opt"]')?.addEventListener('click',()=>{
@@ -216,8 +277,10 @@ function optimize(start, through=e.shift(start,6)) {
 function add(name,extra={}) {
   name=name.trim().slice(0,100);
   if(!name) return;
-  const dept=Object.values(e.recipeBook).flatMap(r=>r.ingredients).find(i=>e.normalize(i.name)===e.normalize(name))?.dept;
-  db.put('list',db.uid(),{name,quantity:1,unit:'Stk',store:settings().store,dept:dept??'Sonstiges',done:false,...extra});
+  const normalized=e.normalize(name);
+  const dept=Object.values(e.recipeBook).flatMap(r=>r.ingredients).find(i=>e.normalize(i.name)===normalized)?.dept
+    ?? e.departments[groceryDepartments.findIndex(pattern=>pattern.test(normalized))];
+  db.put('list',db.uid(),{name,quantity:1,unit:'Stk',store:storeForQuickAdd(),dept:dept??'Sonstiges',done:false,...extra});
   toast(name+' hinzugefügt');
 }
 function voice() {
@@ -236,6 +299,13 @@ function restockReply(name,level) {
   db.put('question',e.normalize(name),{name,level,until:e.shift(e.today(),ranges[level-1])});
 }
 main.addEventListener('submit',event=>{
+  if(event.target.id==='offer-search'){
+    event.preventDefault();
+    offerQuery=String(new FormData(event.target).get('query')??'').trim();
+    document.activeElement?.blur();
+    render();
+    return;
+  }
   if(event.target.id!=='quick') return;
   event.preventDefault();
   const name=new FormData(event.target).get('name');
@@ -250,7 +320,10 @@ document.addEventListener('click',async event=>{
   try {
     if(task==='close') dialog.close();
     if(task==='account') account();
-    if(task==='shopping'){shopping=!shopping;render();}
+    if(task==='shopping'){shopping=!shopping;showDone=false;render();}
+    if(task==='shopping-store'){shoppingStore=id;showDone=false;render();}
+    if(task==='show-done'){showDone=!showDone;render();}
+    if(task==='quick-product') add(id);
     if(task==='toggle'){
       const item=db.get('list',id);
       db.put('list',id,{...item,done:!item.done});
@@ -259,7 +332,7 @@ document.addEventListener('click',async event=>{
     if(task==='edit-list') edit('list',id);
     if(task==='edit-stock') edit('pantry',id);
     if(task==='delete-list'||task==='delete-pantry'){db.remove(task.slice(7),id);dialog.close();}
-    if(task==='clear-done') items().filter(i=>i.done).forEach(i=>db.remove('list',i.id));
+    if(task==='clear-done') items().filter(i=>i.done&&(!shoppingStore||i.store===shoppingStore)).forEach(i=>db.remove('list',i.id));
     if(task==='go-plan') {location.hash='plan';}
     if(task==='plan-dialog') planDialog();
     if(task==='week') {viewWeek=id;render();}
@@ -300,7 +373,8 @@ document.addEventListener('click',async event=>{
       dialog.close();toast('Bestandseinschätzung gespeichert');
     }
     if(task==='offer-filter'){offerStore=id;render();}
-    if(task==='offer-add'){const o=active().find(o=>o.id===id);if(o)add(o.name,{store:o.store,quantity:Number(o.size),unit:o.unit,price:Number(o.price)});}
+    if(task==='aldi-edition'){aldiEdition=id;localStorage.setItem('wk:aldi-edition',id);render();}
+    if(task==='offer-add'){const o=listedOffers().find(o=>o.id===id);if(o)add(o.name,{store:o.store,quantity:Number(o.size),unit:o.unit,price:Number(o.price),availableFrom:o.start});}
     if(task==='invite'){
       const code=await db.invite();
       modal('Familie einladen','<p>Dieser Code ist einmalig und zwei Tage gültig.</p>'+field('Einladungscode','code',code,'text','readonly')+action('Code kopieren','copy',code));
@@ -393,7 +467,7 @@ window.addEventListener('hashchange',()=>{document.activeElement?.blur();render(
 db.subscribe(render);
 db.initialize();
 render();
-async function loadOffers(){offers=await db.marketOffers();render();}
+async function loadOffers(){offers=await db.marketOffers();offersLoaded=true;render();}
 void loadOffers();
 window.addEventListener('online',loadOffers);
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});

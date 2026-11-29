@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '18 5 * * *'
 permissions:
   contents: read
   actions: read
@@ -27,6 +29,11 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLIC_KEY: ${{ vars.SUPABASE_PUBLIC_KEY }}
+      - name: Update ALDI offers
+        continue-on-error: true
+        env:
+          ALDI_PREVIOUS_URL: https://ts20190-dev.github.io/wochenkorb/aldi.json
+        run: node scripts/import-aldi.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
