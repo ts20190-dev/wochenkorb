@@ -273,6 +273,16 @@ export function withRecentPrices(needs,purchases,store,day=today()) {
 
 export const roundPrice = amount => Math.round((amount + Number.EPSILON) * 100) / 100;
 
+export function offerDiscount(price,originalPrice,advertisedPercent){
+  if(!Number.isFinite(price)||price<0||!Number.isFinite(originalPrice)||originalPrice<=price) return null;
+  const originalCents=Math.round(originalPrice*100), priceCents=Math.round(price*100);
+  if(originalCents<=priceCents) return null;
+  const exactPercent=(originalCents-priceCents)*100/originalCents;
+  const discountPercent=Number.isInteger(advertisedPercent)&&advertisedPercent>0&&Math.abs(advertisedPercent-exactPercent)<1
+    ?advertisedPercent:Math.floor(exactPercent);
+  return {originalPrice,discountPercent};
+}
+
 export function lastPaidPrice(item, purchases, day = today(), matchesName = (name,label)=>normalize(name)===normalize(label)) {
   return purchases.filter(purchase => purchase.day <= day && purchase.unit === item.unit &&
     matchesName(item.name,purchase.name) && Number.isFinite(purchase.quantity) && purchase.quantity > 0 &&
@@ -316,7 +326,13 @@ export function recipeCosts(recipe, portions, {offers = [], purchases = [], stor
     if (ingredient.unmeasured || ingredient.measure || !(quantity > 0)) return {quantity, price: null};
     const offer=available.filter(row=>matchesIngredientOffer(ingredient,row))
       .sort((a,b)=>a.price/a.size-b.price/b.size||Number(b.store===store)-Number(a.store===store))[0];
-    if(offer) return {quantity,price:roundPrice(offer.price/offer.size*quantity),source:'offer',store:offer.store};
+    if(offer){
+      const price=roundPrice(offer.price/offer.size*quantity);
+      const discount=offerDiscount(offer.price,offer.originalPrice,offer.discountPercent);
+      const originalPrice=discount&&roundPrice(discount.originalPrice/offer.size*quantity);
+      return {quantity,price,source:'offer',store:offer.store,
+        ...(originalPrice>price?{discount:{...discount,originalPrice}}:{})};
+    }
     const previous=recentIngredientPurchase(ingredient,purchases,store,day);
     if(previous) return {quantity,price:roundPrice(previous.price/previous.quantity*quantity),source:'purchase',store:previous.store};
     const baseline=Number.isFinite(ingredient.cost)&&ingredient.cost>=0&&ingredient.pack>0?ingredient:regularIngredient(ingredient);

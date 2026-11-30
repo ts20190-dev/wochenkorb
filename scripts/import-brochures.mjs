@@ -2,7 +2,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {brochureImage,brochureSource,matchesBrochure} from '../app/brochures.js';
 import {offerImageURL} from '../app/offer-images.js';
-import {normalize} from '../app/engine.js';
+import {normalize,offerDiscount} from '../app/engine.js';
 import {packSize} from './import-aldi.mjs';
 import {lidlLatest,parseLidl,lidlEndpoint} from './import-retailers.mjs';
 
@@ -75,12 +75,13 @@ export function parseSuedProducts(entries,bookStart,bookEnd){
       const regular=publisherPrice(product.price);
       const discounted=publisherPrice(product.discountedPrice);
       const price=product.discountedPrice==null||product.discountedPrice===''?regular:discounted!=null&&discounted<=regular?discounted:null;
+      const discount=offerDiscount(price,regular);
       const packLabel=product.customLabel2||product.description||'';
       const {size,unit}=packSize(packLabel);
       const pack=!/bzw\.|\boder\b|\d\s*[–—]\s*\d/i.test(packLabel)&&/\b\d+[\s-]*(?:kg|g|ml|cl|l|er|stück|stk)\b/i.test(packLabel)?{quantity:size,unit}:{};
       const condition=/\bapp[\s-]*preis\b|\bmit (?:der )?aldi.{0,10}\bapp\b/i.test([product.customLabel12,product.description].join(' '))?'App-Preis':'';
       result.push({name:title(product.title),x:(left+width*(i+.5)/products.length)*100,y:(top+height/2)*100,
-        width:width/products.length*100,height:height*100,...pack,...(price!=null?{price,priceSource:'retailer'}:{}),
+        width:width/products.length*100,height:height*100,...pack,...(price!=null?{price,priceSource:'retailer'}:{}),...discount,
         ...(condition?{condition}:{}),...(image?{image}:{}),...(availableFrom?{availableFrom}:{})});
     });
   }

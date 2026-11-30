@@ -162,6 +162,11 @@ function priceComparison(item,previous=e.lastPaidPrice(item,purchases())) {
   const label=amount===0?'Gleich teuer':(percent?percent+' % · ':'')+euro(amount)+(cheaper?' günstiger':' teurer');
   return '<small class="price-comparison">'+(item.estimate?'Ca. ':'')+label+' als beim letzten Kauf</small>';
 }
+function discountMarkup(discount,count=1){
+  if(!discount) return '';
+  return '<span class="offer-discount"><span>statt <s>'+euro(e.roundPrice(discount.originalPrice*count))+'</s></span>'
+    +(discount.discountPercent>0?'<span class="offer-discount-percent">−'+discount.discountPercent+' %</span>':'')+'</span>';
+}
 function groceryQuantity(item) {
   const control=(direction,glyph,label,disabled)=>'<button class="icon" type="button" data-action="list-quantity" data-id="'
     +esc(item.id)+'" data-direction="'+direction+'" aria-label="'+esc(item.name+': '+label)+'"'+(disabled?' disabled':'')+'>'+icon(glyph)+'</button>';
@@ -452,8 +457,10 @@ function pageProducts(book,page) {
   })));
   const withOffer=item=>{
     const offer=matchFlyerOffer(item,candidates);
+    const discount=e.offerDiscount(item.price,item.originalPrice,item.discountPercent)??
+      e.offerDiscount(offer?.price,offer?.originalPrice,offer?.discountPercent);
     return {...item,offer,name:offer?.name??item.name,price:offer?.price??item.price,
-      quantity:offer?.size??item.quantity??1,unit:offer?.unit??item.unit??'Stk'};
+      quantity:offer?.size??item.quantity??1,unit:offer?.unit??item.unit??'Stk',discount};
   };
   const products=positioned.map(withOffer);
   const related=(page.relatedIds??[]).filter(offerId=>offersById.has(offerId)&&!products.some(item=>
@@ -490,7 +497,8 @@ function showBookProduct(book,product,trigger){
     +(product.unit!=='Stk'||product.quantity>1?'<span>'+metric(product.quantity,product.unit)+' pro Packung</span>':'')
     +(product.offer?.condition||product.condition?'<span>'+esc(product.offer?.condition||product.condition)+'</span>':'')
     +'</div><form id="flyer-selection"><input type="hidden" name="count" value="1">'
-    +'<span id="flyer-selection-price" class="price" aria-live="polite"></span><div id="flyer-price-comparison"></div>'
+    +'<div class="flyer-price" aria-live="polite"><span id="flyer-selection-price" class="price"></span>'
+    +'<span id="flyer-selection-discount"></span></div><div id="flyer-price-comparison"></div>'
     +(inList?'<p class="flyer-already">'+icon('check')+' Auf der Einkaufsliste</p>':'<div class="flyer-detail-actions">'
       +'<div class="flyer-stepper" role="group" aria-label="Anzahl">'+iconButton('Menge verringern','minus','book-quantity','-1')
       +'<output id="flyer-selection-count" aria-live="polite">1 ×</output>'+iconButton('Menge erhöhen','plus','book-quantity','1')
@@ -513,6 +521,7 @@ function updateBookAmount(value){
   const price=Number.isFinite(product.price)?e.roundPrice(product.price*count):null;
   const estimate=flyerProductEstimate(product);
   $('flyer-selection-price').textContent=price==null?'Preis offen':(estimate?'ca. ':'')+euro(price);
+  $('flyer-selection-discount').innerHTML=discountMarkup(product.discount,count);
   $('flyer-price-comparison').innerHTML=priceComparison({...product,quantity:product.quantity*count,price,estimate});
 }
 
@@ -592,7 +601,8 @@ function flyerProductPanel(book){
     const picture=offerImageURL(book.store,product.offer?.image??product.image);
     const visual=picture?'<span class="offer-visual" aria-hidden="true"><span>'+productIcon(product.name)+'</span><img src="'+esc(picture)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>':'';
     const info='<span class="flyer-product-info"><strong>'+esc(product.name)+'</strong><small>'
-      +(Number.isFinite(product.price)?(flyerProductEstimate(product)?'ca. ':'')+euro(product.price):'Preis offen')+'</small></span>';
+      +(Number.isFinite(product.price)?(flyerProductEstimate(product)?'ca. ':'')+euro(product.price):'Preis offen')+'</small>'
+      +discountMarkup(product.discount)+'</span>';
     return brochureProductButton(product,i,product.inList,'product',visual+info+'<span class="flyer-product-icon">'+icon(product.inList?'check':'plus')+'</span>');
   }).join('');
   return (tiles?'<div class="flyer-products">'+tiles+'</div>':empty(scansLoaded?
@@ -607,7 +617,8 @@ function offerLine(o) {
   const image=offerImageURL(o.store,o.image);
   const visual='<span class="offer-visual" aria-hidden="true"><span>'+productIcon(o.name)+'</span>'+(image?'<img src="'+esc(image)+'" alt="" width="64" height="64" loading="lazy" decoding="async" referrerpolicy="no-referrer">':'')+'</span>';
   const inList=items().some(i=>!i.done&&i.offerId===o.id);
-  return '<div class="row line offer-row">'+visual+'<div class="grow"><strong>'+esc(o.name)+'</strong><small>'+esc(store)+' · '+metric(o.size,o.unit)+' · '+timing+'</small>'+(o.condition?'<small>'+esc(o.condition)+'</small>':'')+priceComparison({...o,quantity:o.size,estimate:Boolean(o.priceUnverified||o.condition)})+'</div><span class="price">'+(Number.isFinite(o.price)?euro(o.price):'Preis offen')+'</span>'+iconButton(inList?'Auf der Einkaufsliste':'Zur Liste hinzufügen',inList?'check':'plus','offer-add',o.id)+'</div>';
+  const discount=discountMarkup(e.offerDiscount(o.price,o.originalPrice,o.discountPercent));
+  return '<div class="row line offer-row">'+visual+'<div class="grow"><strong>'+esc(o.name)+'</strong><small>'+esc(store)+' · '+metric(o.size,o.unit)+' · '+timing+'</small>'+(o.condition?'<small>'+esc(o.condition)+'</small>':'')+discount+priceComparison({...o,quantity:o.size,estimate:Boolean(o.priceUnverified||o.condition)})+'</div><span class="price">'+(Number.isFinite(o.price)?euro(o.price):'Preis offen')+'</span>'+iconButton(inList?'Auf der Einkaufsliste':'Zur Liste hinzufügen',inList?'check':'plus','offer-add',o.id)+'</div>';
 }
 function render() {
   route=location.hash.slice(1).split('?')[0];
@@ -887,10 +898,10 @@ function recipeIngredientsAndCosts(recipe,portions,day){
     +(!offersLoaded?'<small>Angebote werden geladen …</small>':store==='Aldi'&&!selectedAldiEdition()
       ?action('ALDI Nord oder Süd wählen','markets','','linkbtn'):'')
     +'</div><div class="table">'+recipe.ingredients.map((item,index)=>{
-      const {quantity,price,source,store:priceStore}=lines[index];
+      const {quantity,price,source,store:priceStore,discount}=lines[index];
       const original=originalPortions&&item.original;
       const priceSource=source==='offer'?'Angebot · '+priceStore:source==='purchase'?'Letzter Kauf · '+priceStore:'Richtpreis';
-      return '<div class="row line"><div class="grow">'+esc(original||item.name)+(price==null?'':'<small>'+esc(priceSource)+'</small>')+'</div>'
+      return '<div class="row line"><div class="grow">'+esc(original||item.name)+(price==null?'':'<small>'+esc(priceSource)+'</small>')+discountMarkup(discount)+'</div>'
         +(item.unmeasured||original?'':'<strong>'+metric(quantity,item.measure??item.unit)+'</strong>')
         +'<small class="price">'+(price==null?'Preis offen':euro(price))+'</small></div>';
     }).join('')+'</div>';

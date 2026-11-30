@@ -48,7 +48,8 @@ export function brochurePriceOffers(books){
           start<book.start||start>book.end) continue;
         const id=JSON.stringify([book.id,normalize(product.name),start,product.unit,product.quantity,product.price]);
         offers.set(id,{id,store:book.store,edition:book.edition,name:product.name,start,end:book.end,
-          size:product.quantity,unit:product.unit,price:product.price,image:product.image});
+          size:product.quantity,unit:product.unit,price:product.price,originalPrice:product.originalPrice,
+          discountPercent:product.discountPercent,image:product.image});
       }
     }
   }

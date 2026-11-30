@@ -152,9 +152,9 @@ test('Rezeptkosten verwenden anteilige Mengen und kennzeichnen Zutaten ohne Prei
     {name:'Salz',quantity:0,unmeasured:true}
   ]};
   const priced=recipeCosts(recipe,2,{day:start,store:'Lidl',
-    offers:[{...dates,store:'Lidl',name:'Tomaten',unit:'g',size:500,price:2}],
+    offers:[{...dates,store:'Lidl',name:'Tomaten',unit:'g',size:500,price:2,originalPrice:2.5}],
     purchases:[{day:start,store:'Lidl',name:'Reis',unit:'g',quantity:500,price:1.5}]});
-  assert.deepEqual(priced,{lines:[{quantity:200,price:.8,source:'offer',store:'Lidl'},
+  assert.deepEqual(priced,{lines:[{quantity:200,price:.8,source:'offer',store:'Lidl',discount:{originalPrice:1,discountPercent:20}},
     {quantity:100,price:.3,source:'purchase',store:'Lidl'},{quantity:0,price:null}],total:1.1,missing:1});
   assert.equal(recipeCosts({ingredients:[{name:'Salz',quantity:0,unmeasured:true}]},4).total,null);
 });

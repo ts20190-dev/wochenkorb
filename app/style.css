@@ -134,7 +134,10 @@ dialog.flyer-detail{
 .flyer-detail-crop img{position:absolute;max-width:none;height:auto;display:block}
 .flyer-detail-photo{display:block;max-width:min(100%,14rem);height:min(30dvh,12rem);object-fit:contain;margin:0 auto 10px}
 .flyer-detail-info{display:flex;flex-wrap:wrap;gap:6px 12px;color:var(--muted);margin-bottom:10px;font-size:.92rem}
-#flyer-selection-price:empty{display:none}
+.flyer-price,.offer-discount{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.offer-discount{color:var(--muted);font-size:.85rem}
+.offer-discount-percent{background:var(--lime);color:var(--on-lime);font-weight:750;border-radius:5px;padding:1px 5px;white-space:nowrap}
+#flyer-selection-discount:empty{display:none}
 .flyer-detail-actions{display:flex;gap:10px;align-items:center}
 .flyer-detail-actions>.primary{flex:1;min-height:48px}
 .flyer-stepper{display:flex;align-items:center;background:var(--soft);border-radius:12px;padding:2px}

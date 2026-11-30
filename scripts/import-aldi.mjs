@@ -2,6 +2,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {normalizeOffer} from './import-offers.mjs';
 import {offerImageURL} from '../app/offer-images.js';
+import {offerDiscount} from '../app/engine.js';
 
 const nord='https://www.aldi-nord.de/angebote.html';
 const sued='https://www.aldi-sued.de/angebote';
@@ -50,6 +51,7 @@ function normalized(edition,source,raw,additions={}) {
 }
 
 export const imageURL=source=>offerImageURL('Aldi',source);
+const advertisedPercent=value=>Number(typeof value==='string'?value.match(/^\s*[-−]?\s*(\d{1,3})\s*%\s*$/)?.[1]:NaN);
 export function parseNord(html,source=nord) {
   const {apiData}=scriptJSON(html,'__NEXT_DATA__').props.pageProps;
   const responses=typeof apiData==='string'?JSON.parse(apiData):apiData;
@@ -62,7 +64,8 @@ export function parseNord(html,source=nord) {
       const start=price.validFromLocalDate ?? (Number.isFinite(price.validFrom)?day(new Date(price.validFrom*1000)):null);
       const end=price.validUntilLocalDate ?? (Number.isFinite(price.validUntil)?day(new Date(price.validUntil*1000)):null);
       const image=imageURL(product.assets?.find(asset=>asset.type==='primary')?.url);
-      return normalized('Nord',source,{id:product.objectID,name:product.name,price:price.priceValue,start,end,...packSize(product.salesUnit||product.name)},{image});
+      const discount=offerDiscount(price.priceValue,price.strikePrice?.strikePriceValue,advertisedPercent(price.priceTagLabels?.promoText1));
+      return normalized('Nord',source,{id:product.objectID,name:product.name,price:price.priceValue,start,end,...packSize(product.salesUnit||product.name)},{image,...discount});
     }).filter(Boolean);
   });
 }
@@ -98,7 +101,10 @@ export function parseSued(html,source=sued,now=day(new Date()),weekly=false) {
     const asset=read(read(product.assets)?.[0]);
     const url=read(asset?.url);
     const image=imageURL(url?.replace('{width}','240').replace('{slug}',encodeURIComponent(read(product.urlSlugText)??name)));
-    const row=normalized('Süd',source,{id,name,price:amount/100,start,end,...packSize(read(product.sellingSize)??'',name)},{fromOnly:!range,image});
+    const wasPrice=read(price?.wasPriceDisplay);
+    const original=typeof wasPrice==='string'?wasPrice.match(/^\s*(\d+(?:[.,]\d{2})?)\s*€\s*$/)?.[1]:undefined;
+    const discount=offerDiscount(amount/100,Number(original?.replace(',','.')),advertisedPercent(read(price?.savingsDisplay)));
+    const row=normalized('Süd',source,{id,name,price:amount/100,start,end,...packSize(read(product.sellingSize)??'',name)},{fromOnly:!range,image,...discount});
     if(row) results.push(row);
   }
   return results;
