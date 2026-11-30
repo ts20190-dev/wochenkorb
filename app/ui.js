@@ -34,6 +34,7 @@ const settings=()=>({...defaults,...db.get('settings','family')});
 const items=()=>db.all('list').sort((a,b)=>a.name.localeCompare(b.name,'de'));
 const recipes=()=>Object.assign({...e.recipeBook},Object.fromEntries(db.all('settings')
   .filter(row=>row.id.startsWith('recipe:')&&Array.isArray(row.ingredients)).map(row=>[row.id,row])));
+const plannedRecipe=(catalog,id)=>catalog[id]??e.previousRecipeBook[id];
 const stock=()=>db.all('pantry');
 const meals=()=>db.all('plan').sort((a,b)=>a.day.localeCompare(b.day));
 const purchases=()=>db.all('purchase');
@@ -236,7 +237,7 @@ function home() {
   const upcoming=meals().find(m=>m.day>day);
   const expiring=stock().filter(p=>p.expiry && p.expiry<=e.shift(day,2));
   const prompt=restock()[0];
-  const mealRecipe=recipes()[meal?.recipe];
+  const mealRecipe=plannedRecipe(recipes(),meal?.recipe);
   const heroTitle=vacation()?'Urlaubsmodus aktiv':mealRecipe?mealRecipe.name:upcoming?'Deine Woche ist geplant':'Was kochen wir diese Woche?';
   const heroText=vacation()?'Automatische Vorratsvorschläge pausieren bis '+date(settings().vacation,{day:'numeric',month:'short'})+'.':mealRecipe?(meal.leftover?'Heute gibt es Reste.':mealRecipe.minutes+' Minuten · '+meal.portions+' Portionen'):upcoming?'Der nächste Eintrag ist am '+date(upcoming.day)+'.':'Plane sieben Abendessen und übernimm die fehlenden Zutaten direkt auf deine Einkaufsliste.';
   return head('Heute','Dein gemeinsamer Einkaufs- und Essensplan.','',day)
@@ -318,7 +319,7 @@ function planPage() {
     +action(icon('camera')+' Kita-Speiseplan','daycare',monday,'soft')
     +(scheduled?action('Einkauf berechnen','optimize',monday,'soft'):'')+'</div>'
     +'<div class="plan-days">'+days.map(day=>{
-      const meal=byDay[day], recipe=catalog[meal?.recipe];
+      const meal=byDay[day], recipe=plannedRecipe(catalog,meal?.recipe);
       return '<article class="card plan-day'+(day===e.today()?' is-today':'')+'"><div class="plan-day-main"><span class="plan-date">'
         +date(day,{weekday:'long',day:'numeric',month:'short'})+(day===e.today()?' · Heute':'')+'</span><h2>'+(recipe?esc(recipe.name):'Abendessen offen')+'</h2>'
         +(recipe?'<p class="muted">'+(meal.cooked?'Gekocht':meal.leftover?'Reste vom Vortag':recipe.minutes+' Min. · '+meal.portions+' Portionen')+'</p>':'')
@@ -818,7 +819,8 @@ function recipePhoto(recipe,kind='detail'){
   }catch { /* Recipes without a picture are supported. */ }
   return '';
 }
-const recipeSourceLabel=recipe=>recipe.provider==='chefkoch'?'Chefkoch':recipe.own?'Eigenes Rezept':'Wochenkorb';
+const recipeProviders={chefkoch:'Chefkoch',hellofresh:'HelloFresh',marleyspoon:'Marley Spoon'};
+const recipeSourceLabel=recipe=>recipeProviders[recipe.provider]??(recipe.own?'Eigenes Rezept':'Wochenkorb');
 
 function recipeSearchResults(query,day){
   const matches=e.searchRecipes(recipes(),query).sort((a,b)=>Number(Boolean(b.own))-Number(Boolean(a.own))||a.name.localeCompare(b.name,'de'));
@@ -882,7 +884,7 @@ function customRecipeForm(day,draft=null){
 }
 
 function recipeReplaceHint(day){
-  const meal=db.get('plan',day), recipe=recipes()[meal?.recipe];
+  const meal=db.get('plan',day), recipe=plannedRecipe(recipes(),meal?.recipe);
   return recipe?esc(meal.cooked?'An diesem Tag ist das Gericht bereits als gekocht markiert.':'Ersetzt '+recipe.name+' an diesem Tag.'):'';
 }
 function recipeIngredientsAndCosts(recipe,portions,day){
@@ -908,7 +910,8 @@ function recipeIngredientsAndCosts(recipe,portions,day){
 }
 function renderRecipe(mealId,choice,day=''){
   const meal=mealId?db.get('plan',mealId):null;
-  const recipe=recipes()[choice??meal?.recipe];
+  const catalog=recipes();
+  const recipe=mealId?plannedRecipe(catalog,meal?.recipe):catalog[choice];
   if(!recipe) return;
   const portions=meal?.portions??settings().portions;
   const initialDay=day||[e.today(),weekStart(viewWeek)].sort().at(-1);
@@ -1220,7 +1223,7 @@ document.addEventListener('click',async event=>{
     if(task.startsWith('rating-')) {db.put('rating',voteId(id),{recipe:id,value:task==='rating-up'?1:-1});dialog.close();toast('Bewertung gespeichert');}
     if(task==='cooked') {
       const meal=db.get('plan',id);
-      const recipe=recipes()[meal?.recipe];
+      const recipe=plannedRecipe(recipes(),meal?.recipe);
       if(!recipe||meal.cooked||meal.leftover) return;
       for(const item of recipe.ingredients){
         if(item.unmeasured) continue;

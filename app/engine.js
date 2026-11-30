@@ -1,3 +1,5 @@
+import {catalogRecipes} from './recipe-catalog.js';
+
 export const today = (date = new Date()) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);
@@ -18,7 +20,7 @@ const pasta = ingredient('Nudeln', 300, 'g', 3, 1.19, 500);
 const carrot = ingredient('Karotten', 400, 'g', 0, 1.39, 1000);
 const potato = ingredient('Kartoffeln', 750, 'g', 0, 2.39, 1500);
 const yogurt = ingredient('Naturjoghurt', 250, 'g', 2, 1.09, 500);
-const recipes = [
+const previousRecipes = [
   ['pasta','Pasta mit Ofentomaten',25,'nudeln',[pasta,tomato,ingredient('Mozzarella',125,'g',2,1.19)],'Tomaten mit Öl und Salz bei 210 °C rösten. Nudeln kochen. Mit Tomaten und Mozzarella mischen.'],
   ['blech','Buntes Ofengemüse mit Dip',40,'kartoffel',[potato,carrot,yogurt],'Gemüse würfeln und bei 210 °C mit Öl etwa 30 Minuten rösten. Joghurt würzen und dazu reichen.'],
   ['linsen','Karotten-Linsen-Suppe',30,'suppe',[carrot,ingredient('Rote Linsen',250,'g',3,2.19,500)],'Karotten würfeln, mit Linsen und Gemüsebrühe weich kochen und pürieren.'],
@@ -42,8 +44,9 @@ const recipes = [
   ['pfannkuchen','Herzhafte Pfannkuchen mit Pilzen',30,'pfannkuchen',[ingredient('Weizenmehl',250,'g',3,.99,1000),ingredient('Milch',450,'ml',2,1.19,1000),ingredient('Eier',3,'Stk',2,2.49,10),ingredient('Champignons',300,'g',0,1.99,250),ingredient('Frischkäse',150,'g',2,1.49,200)],'Mehl, Milch, Eier und etwas Salz glatt rühren und dünne Pfannkuchen ausbacken. Pilze kräftig anbraten, Frischkäse mit einem Schuss Wasser einrühren und die Pfannkuchen damit füllen.']
 
 ];
-export const recipeBook = Object.fromEntries(recipes.map(([id,name,minutes,group,ingredients,instructions]) => [id,{id,name,minutes,group,ingredients,instructions}]));
-const regularIngredients=recipes.flatMap(([, , , ,ingredients])=>ingredients);
+// Keep the original IDs resolvable for meals already on the calendar.
+export const previousRecipeBook = Object.fromEntries(previousRecipes.map(([id,name,minutes,group,ingredients,instructions]) => [id,{id,name,minutes,group,ingredients,instructions}]));
+const regularIngredients=previousRecipes.flatMap(([, , , ,ingredients])=>ingredients);
 const regularIngredient=item=>regularIngredients.find(row=>row.unit===item.unit&&sameIngredient(row.name,item.name));
 const recipeSearchKey=value=>normalize(String(value??'').normalize('NFD').replace(/\p{M}/gu,''));
 export function searchRecipes(catalog,query){
@@ -55,7 +58,7 @@ export function searchRecipes(catalog,query){
 }
 
 const basicUnits=/^(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|stk\.?|stücke|stück)\s+(.{1,100})$/iu;
-const importUnits=/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)\s+(?:(kg|g|ml|l|stk\.?|stücke|stück|bund|dosen?|packung(?:en)?|pck\.?|becher|gläser|glas|zehen?|scheiben?|tl|el|prisen?)\s+)?(.{1,200})$/iu;
+const importUnits=/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)\s+(?:(kg|g|ml|l|stk\.?|stücke|stück|bund|dosen?|packung(?:en)?|pck\.?|becher|gläser|glas|zehen?|scheiben?|tassen?|tuben?|zweige?|blätter|stängel|tl|el|prisen?)\s+)?(.{1,200})$/iu;
 const symbols={ '½':'1/2','¼':'1/4','¾':'3/4','⅓':'1/3','⅔':'2/3','⅛':'1/8' };
 
 function recipeAmount(value){
@@ -102,7 +105,7 @@ export function planWeek({start, portions, effort, avoid = '', ratings = {}, pan
     const lunch = normalize(daycare[day] ?? '');
     const planned=reserved.get(day);
     if(planned){
-      const group=catalog[planned.recipe]?.group;
+      const group=(catalog[planned.recipe]??previousRecipeBook[planned.recipe])?.group;
       if(group) used.set(group,(used.get(group)??0)+1);
       leftovers=null;
       continue;
@@ -144,7 +147,7 @@ export function needsForPlan(plan, pantry, catalog=recipeBook) {
   const stock = pantry.map(p => ({...p})).sort(byExpiry);
   const needs = new Map();
   for (const meal of plan.filter(m => !m.leftover && !m.cooked).sort((a,b) => a.day.localeCompare(b.day))) {
-    const recipe=catalog[meal.recipe];
+    const recipe=catalog[meal.recipe]??previousRecipeBook[meal.recipe];
     if(!recipe) continue;
     for (const item of recipe.ingredients) {
       if(item.unmeasured) continue;
@@ -342,3 +345,8 @@ export function recipeCosts(recipe, portions, {offers = [], purchases = [], stor
   const total = priced.length ? roundPrice(priced.reduce((sum, line) => sum + line.price, 0)) : null;
   return {lines, total, missing: lines.length - priced.length};
 }
+
+export const recipeBook = Object.fromEntries(catalogRecipes.map(recipe => [recipe.id, {
+  ...recipe,
+  ingredients: recipeIngredients(recipe.ingredients, {imported:true})
+}]));

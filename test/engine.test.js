@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeOffers, adjustListQuantity, comparePrice, lastPaidPrice, consumption, daycareLines, needsForPlan, optimize, planWeek, receiptLines, recipeBook, recipeCosts, shift, withRecentPrices} from '../app/engine.js';
+import {activeOffers, adjustListQuantity, comparePrice, lastPaidPrice, consumption, daycareLines, needsForPlan, optimize, planWeek, previousRecipeBook, receiptLines, recipeBook, recipeCosts, shift, withRecentPrices} from '../app/engine.js';
 import {normalizeOffer} from '../scripts/import-offers.mjs';
 
 const start='2026-02-02';
@@ -9,10 +9,10 @@ const item={name:'Reis',unit:'g',quantity:1200,pack:1000,cost:3,neededThrough:sh
 const deal={...dates,id:'deal',store:'Aldi',name:'Reis',unit:'g',size:600,price:2};
 
 test('Sieben Tage planen, Menge für Reste verdoppeln und unerwünschte Zutaten meiden',()=>{
-  const plan=planWeek({start,portions:3,effort:25,avoid:'Lachs',daycare:{[start]:'Nudeln mit Soße'}});
+  const plan=planWeek({start,portions:3,effort:25,catalog:previousRecipeBook,avoid:'Lachs',daycare:{[start]:'Nudeln mit Soße'}});
   assert.equal(plan.length,7);
   assert.ok(plan.every(p=>p.recipe!=='lachs'));
-  assert.notEqual(recipeBook[plan[0].recipe].group,'nudeln');
+  assert.notEqual(previousRecipeBook[plan[0].recipe].group,'nudeln');
   assert.equal(plan[2].portions,6);
   assert.equal(plan[3].recipe,plan[2].recipe);
   assert.equal(plan[3].leftover,true);
@@ -86,7 +86,7 @@ test('Eigene Rezepte sind auffindbar und ihre Zutaten werden auf die gewählte P
 
 test('Wochenvorschläge lassen bereits geplante Tage frei und planen daneben keine zusätzlichen Reste ein',()=>{
   const fixed=[{day:shift(start,3),recipe:'pasta',portions:4}];
-  const plan=planWeek({start,portions:4,effort:25,fixed});
+  const plan=planWeek({start,portions:4,effort:25,fixed,catalog:previousRecipeBook});
   assert.ok(!plan.some(meal=>meal.day===fixed[0].day));
   assert.equal(plan.find(meal=>meal.day===shift(start,2)).portions,4);
 });
@@ -99,7 +99,7 @@ test('Importierte Mengen, Haushaltsmaße und Gewürze bleiben nutzbar',async()=>
     ['1 TL, gehäuft Kreuzkümmel',0],['etwas Oregano',0]
   ]);
   assert.equal(list[3].measure,'Bund');
-  const custom={...recipeBook['pasta'],id:'recipe:chefkoch',ingredients:list};
+  const custom={...previousRecipeBook.pasta,id:'recipe:chefkoch',ingredients:list};
   assert.ok(needsForPlan([{day:start,recipe:custom.id,portions:4}],[],{[custom.id]:custom})
     .every(item=>!item.unmeasured&&item.quantity>0));
 });
@@ -190,4 +190,27 @@ test('Ein passendes gültiges Angebot beeinflusst den Wochenvorschlag',()=>{
   assert.equal(planWeek(settings)[0].recipe,'pasta');
   assert.equal(planWeek({...settings,offers:[deal]})[0].recipe,'rice');
   assert.equal(planWeek({...settings,offers:[{...deal,start:shift(start,1)}]})[0].recipe,'pasta');
+});
+
+test('Die Rezeptsammlung enthält die 45 Gerichte mit Quellen und Zutaten für den Wochenplan',async()=>{
+  const {searchRecipes}=await import('../app/engine.js');
+  const recipes=searchRecipes(recipeBook,'');
+  assert.equal(recipes.length,45);
+  assert.deepEqual(Object.fromEntries(['chefkoch','hellofresh','marleyspoon'].map(provider=>[
+    provider, recipes.filter(recipe=>recipe.provider===provider).length
+  ])),{chefkoch:30,hellofresh:14,marleyspoon:1});
+  for(const recipe of recipes){
+    assert.match(recipe.source,/^https:\/\//);
+    assert.ok(recipe.servings>0&&recipe.minutes>0&&recipe.instructions);
+    assert.ok(recipe.ingredients.some(item=>item.quantity>0&&item.name));
+  }
+  assert.deepEqual(searchRecipes(recipeBook,'Bolognese Spaghetti Pack').map(recipe=>recipe.id),['spaghetti-bolognese-pack']);
+  assert.match(recipeBook['spaghetti-bolognese-pack'].instructions,/fertigen Spaghetti-Bolognese-Pack/);
+  assert.equal(searchRecipes(recipeBook,'Pasta mit Ofentomaten').length,0);
+  const plan=planWeek({start,portions:4,effort:35});
+  assert.equal(plan.length,7);
+  assert.ok(plan.every(meal=>recipeBook[meal.recipe]));
+  const fettuccine=needsForPlan([{day:start,recipe:'haehnchen-parmigiana',portions:4}],[])
+    .find(item=>item.name==='Fettuccine');
+  assert.equal(fettuccine.quantity,540);
 });
