@@ -17,7 +17,7 @@
     const dark = preference === 'dark' || (preference === 'system' && system.matches);
     root.dataset.themePreference = preference;
     root.dataset.theme = dark ? 'dark' : 'light';
-    themeColor.content = dark ? '#131b17' : '#f6f7f2';
+    themeColor.content = dark ? '#000000' : '#f6f7f2';
   }
 
   applyTheme();
