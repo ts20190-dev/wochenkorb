@@ -14,6 +14,33 @@ export const normalize = name => String(name).trim().toLocaleLowerCase('de').rep
 export const euro = value => new Intl.NumberFormat('de-DE', {style:'currency',currency:'EUR'}).format(value);
 export const stores = ['Aldi', 'Lidl', 'Edeka'];
 export const departments = ['Obst & Gemüse', 'Brot & Backwaren', 'Kühlregal', 'Trockenwaren', 'Tiefkühlung', 'Getränke', 'Haushalt', 'Sonstiges'];
+export const basicPantry = [
+  {id:'salt',name:'Salz',available:true,aliases:['Speisesalz','Tafelsalz','Jodsalz']},
+  {id:'pepper',name:'Schwarzer Pfeffer',available:true,aliases:['Pfeffer','Pfeffer schwarz','Pfeffer gemahlen']},
+  {id:'oil',name:'Pflanzenöl',available:true,aliases:['Öl','Speiseöl','neutrales Öl']},
+  {id:'vinegar',name:'Essig',available:true},
+  {id:'sugar',name:'Zucker',available:true,aliases:['Haushaltszucker','Kristallzucker']},
+  {id:'flour',name:'Weizenmehl',available:true,aliases:['Mehl','Weizenmehl Type 405']},
+  {id:'olive-oil',name:'Olivenöl'},
+  {id:'broth',name:'Gemüsebrühe'},
+  {id:'paprika',name:'Paprikapulver',aliases:['Paprikapulver edelsüß']},
+  {id:'rice',name:'Reis'},
+  {id:'pasta',name:'Nudeln'},
+  {id:'oats',name:'Haferflocken'},
+  {id:'tomato-paste',name:'Tomatenmark'}
+];
+
+const pantryName=name=>normalize(name).replace(/^bio /,'');
+const pantryKeys=new Map(basicPantry.flatMap(basic=>[basic.name,...(basic.aliases??[])].map(name=>[pantryName(name),basic.id])));
+const pantryKey=name=>{
+  const label=pantryName(name), basic=pantryKeys.get(label);
+  return basic?'basic:'+basic:label;
+};
+export const samePantryIngredient = (name,candidate) => pantryKey(name)===pantryKey(candidate);
+export function pantryBasics(saved=()=>undefined) {
+  return basicPantry.map(basic=>({...basic,available:saved(basic.id)??Boolean(basic.available)}));
+}
+export const forShoppingGroup = (rows, groupId='') => rows.filter(row=>(row.groupId??'')===groupId);
 const ingredient = (name, quantity, unit, dept, cost, pack = quantity) => ({name, quantity, unit, dept:departments[dept], cost, pack});
 const tomato = ingredient('Tomaten', 400, 'g', 0, 2.19, 500);
 const pasta = ingredient('Nudeln', 300, 'g', 3, 1.19, 500);
@@ -49,6 +76,19 @@ export const previousRecipeBook = Object.fromEntries(previousRecipes.map(([id,na
 const regularIngredients=previousRecipes.flatMap(([, , , ,ingredients])=>ingredients);
 const regularIngredient=item=>regularIngredients.find(row=>row.unit===item.unit&&sameIngredient(row.name,item.name));
 const recipeSearchKey=value=>normalize(String(value??'').normalize('NFD').replace(/\p{M}/gu,''));
+export function requestedIngredients(text) {
+  const entries=text.split(/[,;\n+]/).map(name=>name.trim()).filter(Boolean);
+  return [...new Map(entries.map(name=>[recipeSearchKey(name),name])).values()].slice(0,15);
+}
+export function matchingIngredients(recipe, requested) {
+  return requested.filter(name=>{
+    const key=recipeSearchKey(name);
+    return recipe.ingredients.some(item=>
+      samePantryIngredient(name,item.name)||sameIngredient(name,item.name)||sameIngredient(item.name,name)||
+      (' '+recipeSearchKey(item.name)+' ').includes(' '+key+' ')||
+      (key==='hahnchen'&&/^hahnchen(?:brust|filet|fleisch)/.test(recipeSearchKey(item.name))));
+  });
+}
 export function searchRecipes(catalog,query){
   const terms=recipeSearchKey(query).split(' ').filter(Boolean);
   return Object.values(catalog).filter(recipe=>{
@@ -93,12 +133,15 @@ export function recipeIngredients(text,{imported=false}={}){
   });
 }
 
-export function planWeek({start, portions, effort, avoid = '', ratings = {}, pantry = [], daycare = {}, history = [], catalog=recipeBook, fixed=[], offers=[]}) {
+export function planWeek({start, portions, effort, avoid='', preferred=[], ratings={}, pantry=[], daycare={}, history=[], catalog=recipeBook, fixed=[], offers=[]}) {
   const used = new Map();
   const avoided = avoid.split(',').map(normalize).filter(Boolean);
   const available = pantry.map(p => ({...p}));
   const result = [];
   const reserved=new Map(fixed.map(meal=>[meal.day,meal]));
+  const wanted=new Set(preferred);
+  const matching=new Map(Object.values(catalog).map(recipe=>[recipe.id,matchingIngredients(recipe,preferred)]));
+  for(const meal of fixed) for(const ingredient of matching.get(meal.recipe)??[]) wanted.delete(ingredient);
   let leftovers = null;
   for (let offset = 0; offset < 7; offset++) {
     const day = shift(start, offset);
@@ -120,10 +163,12 @@ export function planWeek({start, portions, effort, avoid = '', ratings = {}, pan
     const options = Object.values(catalog).filter(recipe => !avoided.some(word => normalize(recipe.name).includes(word) || recipe.ingredients.some(i => normalize(i.name).includes(word))));
     const score = recipe => {
       const amount = recipe.ingredients.reduce((total, item) => item.unmeasured?total:total + Math.min(1, available.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= day)).reduce((n,p) => n + p.quantity * (p.expiry && daysBetween(day,p.expiry) <= 2 ? 1.7 : 1),0) / (item.quantity * portions/(recipe.servings??4))),0);
-      return amount * 2 + Math.min(4, recipeOfferMatches(recipe, deals).length * 2) + (ratings[recipe.id] ?? 0) * 3 + (recipe.own?1.5:0) - (used.get(recipe.group) ?? 0) * 5 - (lunch.includes(recipe.group) ? 8 : 0) - Math.max(0, recipe.minutes - effort) / 3 - history.filter(h => h.recipe === recipe.id && h.day < start && daysBetween(h.day,start) <= 10).length;
+      const preferredScore=matching.get(recipe.id).reduce((total,name)=>total+(wanted.has(name)?6:.5),0);
+      return amount * 2 + Math.min(4, recipeOfferMatches(recipe, deals).length * 2) + preferredScore + (ratings[recipe.id] ?? 0) * 3 + (recipe.own?1.5:0) - (used.get(recipe.group) ?? 0) * 5 - (lunch.includes(recipe.group) ? 8 : 0) - Math.max(0, recipe.minutes - effort) / 3 - history.filter(h => h.recipe === recipe.id && h.day < start && daysBetween(h.day,start) <= 10).length;
     };
     const recipe = options.sort((a,b) => score(b)-score(a))[0];
     if (!recipe) break;
+    for(const ingredient of matching.get(recipe.id)) wanted.delete(ingredient);
     used.set(recipe.group, (used.get(recipe.group) ?? 0) + 1);
     const nextLunch = normalize(daycare[shift(day,1)] ?? '');
     const double = offset === 2 && !reserved.has(shift(day,1)) && !nextLunch.includes(recipe.group);
@@ -143,22 +188,26 @@ export function planWeek({start, portions, effort, avoid = '', ratings = {}, pan
   return result;
 }
 const byExpiry = (a,b) => (a.expiry || '9999').localeCompare(b.expiry || '9999');
-export function needsForPlan(plan, pantry, catalog=recipeBook) {
+export function needsForPlan(plan, pantry, catalog=recipeBook, basics=[]) {
   const stock = pantry.map(p => ({...p})).sort(byExpiry);
+  const assumed = new Set(basics.filter(entry=>entry.available).map(basic=>basic.id));
   const needs = new Map();
   for (const meal of plan.filter(m => !m.leftover && !m.cooked).sort((a,b) => a.day.localeCompare(b.day))) {
     const recipe=catalog[meal.recipe]??previousRecipeBook[meal.recipe];
     if(!recipe) continue;
     for (const item of recipe.ingredients) {
       if(item.unmeasured) continue;
+      const tracked=stock.filter(p=>p.unit===item.unit&&samePantryIngredient(p.name,item.name));
+      if(!tracked.length&&assumed.has(pantryKeys.get(pantryName(item.name)))) continue;
       let amount = item.quantity * meal.portions / (recipe.servings??4);
-      const key = normalize(item.name) + '|' + item.unit;
-      for (const p of stock.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= meal.day))) {
+      const key = pantryKey(item.name) + '|' + item.unit;
+      const onHandKey=normalize(item.name)+'|'+item.unit;
+      for (const p of tracked.filter(p=>!p.expiry||p.expiry>=meal.day)) {
         const take = Math.min(p.quantity, amount);
         p.quantity -= take;
         amount -= take;
       }
-      if (amount > 0 && !meal.onHand?.includes(key)) needs.set(key,{...item,quantity:(needs.get(key)?.quantity ?? 0)+amount, neededThrough:meal.day});
+      if (amount > 0 && !meal.onHand?.includes(onHandKey)) needs.set(key,{...item,quantity:(needs.get(key)?.quantity ?? 0)+amount, neededThrough:meal.day});
     }
   }
   return [...needs.values()];
@@ -169,6 +218,7 @@ const ingredientVariants = {
   karotten: /^(?:bund ?|speise ?)?(?:karotten|möhren|mohren)$/,
   kartoffeln: /^(?:(?:speise|früh|fruh) ?)?kartoffeln(?: festkochend| mehligkochend| vorwiegend festkochend)?$/,
   paprika: /^(?:spitz ?paprika|paprika)(?: rot| gelb| grün| mix)?$/,
+  reis: /^(?:jasmin|basmati|langkorn|natur|parboiled|vollkorn) ?reis$/,
   nudeln: /^(?:hartweizen )?(?:pasta|spaghetti|penne|fusilli|rigatoni|makkaroni)$/,
   milch: /^(?:haltbare milch|vollmilch|frischmilch|frische milch|h milch)$/,
   rinderhackfleisch: /^(?:rinderhack|rinder hackfleisch|hackfleisch vom rind)$/,

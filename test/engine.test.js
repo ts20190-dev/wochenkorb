@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeOffers, adjustListQuantity, comparePrice, lastPaidPrice, consumption, daycareLines, needsForPlan, optimize, planWeek, previousRecipeBook, receiptLines, recipeBook, recipeCosts, shift, withRecentPrices} from '../app/engine.js';
+import {activeOffers, adjustListQuantity, comparePrice, consumption, daycareLines, forShoppingGroup, lastPaidPrice, matchingIngredients, needsForPlan, optimize, pantryBasics, planWeek, previousRecipeBook, receiptLines, recipeBook, recipeCosts, requestedIngredients, shift, withRecentPrices} from '../app/engine.js';
 import {normalizeOffer} from '../scripts/import-offers.mjs';
 
 const start='2026-02-02';
@@ -22,6 +22,31 @@ test('Vorrat nur einmal und nur bis zum Haltbarkeitsdatum berücksichtigen',()=>
   const plan=[{day:start,recipe:'pasta',portions:4},{day:shift(start,1),recipe:'pasta',portions:4},{day:shift(start,2),recipe:'pasta',portions:4,leftover:true}];
   const noodles=needsForPlan(plan,[{name:'Nudeln',unit:'g',quantity:500,expiry:start}]).find(item=>item.name==='Nudeln');
   assert.equal(noodles.quantity,300);
+});
+test('Grundzutaten lassen sich abwählen und erfasste Mengen gehen vor',()=>{
+  const catalog={test:{ingredients:[
+    {...item,name:'Pfeffer',quantity:15},
+    {...item,name:'Mehl',quantity:400},
+    {...item,name:'Mandelmehl',quantity:200},
+    item
+  ]}};
+  const plan=[{day:start,recipe:'test',portions:4}];
+  const stock=[{name:'Weizenmehl',unit:'g',quantity:100,expiry:start}];
+  assert.deepEqual(needsForPlan(plan,stock,catalog,pantryBasics()).map(row=>[row.name,row.quantity]),[
+    ['Mehl',300],['Mandelmehl',200],['Reis',1200]
+  ]);
+  const changed=pantryBasics(id=>({pepper:false,rice:true})[id]);
+  assert.deepEqual(needsForPlan(plan,stock,catalog,changed).map(row=>row.name),['Pfeffer','Mehl','Mandelmehl']);
+});
+test('Alte Einträge bleiben auf der Familienliste und Sonderkäufe bleiben aus der Kaufhistorie',()=>{
+  const base={name:'Mehl',quantity:500,unit:'g',store:'Lidl',price:2};
+  const family=[{...base,day:start},{...base,groupId:'',day:shift(start,7),price:3}];
+  const holiday=[{...base,groupId:'shopping-group:holiday',day:shift(start,8),price:1}];
+  const rows=[...family,...holiday,{...base,groupId:'shopping-group:christmas',day:shift(start,9)}];
+  assert.deepEqual(forShoppingGroup(rows),family);
+  assert.deepEqual(forShoppingGroup(rows,'shopping-group:holiday'),holiday);
+  assert.equal(consumption(forShoppingGroup(rows),[],shift(start,9))[0].purchases,2);
+  assert.equal(withRecentPrices([{...item,name:'Mehl'}],forShoppingGroup(rows),'Lidl',shift(start,9))[0].cost,6);
 });
 test('Packungen, Budget, Haltbarkeit und Marktlimit einhalten',()=>{
   assert.equal(optimize([item],[deal],5,1,'Lidl',start).lines[0].packs,2);
@@ -89,6 +114,23 @@ test('Wochenvorschläge lassen bereits geplante Tage frei und planen daneben kei
   const plan=planWeek({start,portions:4,effort:25,fixed,catalog:previousRecipeBook});
   assert.ok(!plan.some(meal=>meal.day===fixed[0].day));
   assert.equal(plan.find(meal=>meal.day===shift(start,2)).portions,4);
+});
+test('Wochenvorschläge berücksichtigen mehrere Wunschzutaten und verteilen sie über die Woche',()=>{
+  const recipe=(id,names)=>({id,name:id,group:id,minutes:20,ingredients:names.map(name=>({...item,name}))});
+  const catalog={
+    plain:recipe('plain',['Kartoffeln']),
+    one:recipe('one',['Jasminreis']),
+    both:recipe('both',['Paprika','Hähnchenbrust']),
+    seasoning:recipe('seasoning',['Paprikapulver'])
+  };
+  const preferred=requestedIngredients('Reis, Paprika + Hahnchen; REIS');
+  assert.equal(preferred.length,3);
+  assert.deepEqual(matchingIngredients(catalog.both,preferred),['Paprika','Hahnchen']);
+  assert.deepEqual(matchingIngredients(catalog.seasoning,preferred),[]);
+  const plan=planWeek({start,portions:4,effort:30,catalog,preferred});
+  assert.deepEqual(plan.slice(0,2).map(meal=>meal.recipe),['both','one']);
+  const withFixed=planWeek({start,portions:4,effort:30,catalog,preferred,fixed:[{day:shift(start,2),recipe:'both'}]});
+  assert.equal(withFixed[0].recipe,'one');
 });
 
 test('Importierte Mengen, Haushaltsmaße und Gewürze bleiben nutzbar',async()=>{

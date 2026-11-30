@@ -183,6 +183,8 @@ dialog.flyer-detail{
 .social-auth p:empty{display:none}
 
 .recipe-result-heading{display:flex;align-items:center;gap:10px;min-width:0}
+.recipe-result-heading .matched-ingredients{display:block}
+.matched-ingredients{color:var(--green);overflow-wrap:anywhere}
 .recipe-photo{display:block;background:var(--soft);object-fit:cover;border-radius:10px}
 .recipe-photo-thumbnail{width:64px;height:48px;flex:none}
 .recipe-photo-detail{width:100%;max-height:34dvh;aspect-ratio:16 / 9;margin-bottom:4px}
@@ -225,3 +227,49 @@ dialog.flyer-detail{
 .recipe-pantry{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;border:1px solid var(--line);border-radius:10px;margin:0;padding:8px 12px;min-width:0}
 .recipe-pantry label{display:flex;align-items:center;gap:6px;min-height:32px}
 .recipe-pantry input{min-height:auto;accent-color:var(--green)}
+
+.home-tasks{align-items:start}
+.home-tasks .quick{margin-bottom:6px}
+.home-dinner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.vacation-note{grid-column:1/-1}
+.list-context,.offer-tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:12px}
+.list-context .muted{font-size:.86rem}
+.list-picker{display:inline-flex;align-items:center;gap:8px;max-width:100%;color:var(--green);background:var(--soft)}
+.list-picker span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list-picker svg{width:18px;height:18px}
+.list-view .grocery-add{margin-bottom:12px;flex-wrap:nowrap}
+.list-view .grocery-add .quick{min-width:0}
+.shopping-tools{position:relative;flex:none;z-index:1}
+.shopping-tools summary{display:grid;place-items:center;width:44px;height:44px;background:var(--surface);color:var(--green);
+  border:1px solid var(--line);border-radius:12px;font-size:1.35rem;font-weight:750;cursor:pointer;list-style:none}
+.shopping-tools summary::-webkit-details-marker{display:none}
+.shopping-tools-menu{position:absolute;inset:calc(100% + 5px) 0 auto auto;width:min(245px,calc(100vw - 28px));
+  gap:4px;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #152c2326}
+.shopping-tools-menu button{text-align:left;border:0}
+.shopping-tools-menu svg{margin-right:4px}
+.group-option{display:flex;align-items:center;gap:6px;min-width:0}
+.group-option button:first-child{flex:1;display:flex;align-items:center;gap:8px;text-align:left;min-width:0}
+.group-option button:first-child span{overflow-wrap:anywhere;flex:1}
+.group-option small{white-space:nowrap;font-weight:400}
+.group-option [aria-current]{background:var(--soft);color:var(--green)}
+.group-options details summary{min-height:44px;padding:12px 0;color:var(--green);cursor:pointer}
+.group-options details strong{overflow-wrap:anywhere}
+#basic-supplies{margin:12px 0}
+.basic-option,.receipt-keep{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.basic-option{border-top:1px solid var(--line)}
+.basic-option input,.receipt-keep input{min-height:0;width:20px;height:20px;flex:none;accent-color:var(--green)}
+#capture-status:empty{display:none}
+.grocery-basics{order:2;margin:12px 0 0}
+.grocery-basics summary,.suggestion-picker summary{padding:8px 0;font-weight:650;color:var(--green);cursor:pointer}
+.grocery-basics .quick-products{margin-block:4px}
+.pantry-stock{flex-wrap:wrap}
+.pantry-stock>.grow{flex:1 1 120px;overflow-wrap:anywhere}
+#dialog-title{min-width:0;overflow-wrap:anywhere}
+@media(max-width:480px){
+  .home-tasks .cardhead,.cardhead:has([data-action="basic-pantry"]){flex-wrap:wrap}
+  #bottom a{min-width:0}
+}
+@media(max-width:360px){
+  #bottom a{font-size:.64rem}
+  .offer-row>.price{font-size:.82rem}
+}
