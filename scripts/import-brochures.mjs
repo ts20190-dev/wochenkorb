@@ -3,6 +3,7 @@ import {pathToFileURL} from 'node:url';
 import {brochureImage,brochureSource,matchesBrochure} from '../app/brochures.js';
 import {offerImageURL} from '../app/offer-images.js';
 import {normalize} from '../app/engine.js';
+import {packSize} from './import-aldi.mjs';
 import {lidlLatest,parseLidl,lidlEndpoint} from './import-retailers.mjs';
 
 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date());
@@ -51,6 +52,12 @@ function lidlRecipeProduct(link){
   return {name,x,y,width,height};
 }
 
+function publisherPrice(value){
+  if(typeof value!=='string'||!/^\d+(?:[.,]\d{1,2})?$/.test(value.trim())) return null;
+  const amount=Number(value.replace(',','.'));
+  return Number.isFinite(amount)&&amount>0?amount:null;
+}
+
 export function parseSuedProducts(entries,bookStart,bookEnd){
   if(!Array.isArray(entries)) throw Error('Ungültige ALDI-Produktdaten');
   const result=[];
@@ -58,16 +65,23 @@ export function parseSuedProducts(entries,bookStart,bookEnd){
     if(entry.type!=='product'||!entry.clickable||!Array.isArray(entry.products)) continue;
     const {left,top,width,height}=entry.position??{};
     if(![left,top,width,height].every(Number.isFinite)||left<0||top<0||width<=0||height<=0||left+width>1.005||top+height>1.005) continue;
-    const products=entry.products.filter(product=>title(product.title)&&!product.removedFromFeed&&
-      typeof product.price==='string'&&/^\d+(?:[.,]\d{1,2})?$/.test(product.price.trim()));
+    const products=entry.products.filter(product=>title(product.title)&&!product.removedFromFeed&&publisherPrice(product.price)!=null);
     products.forEach((product,i)=>{
       const match=typeof product.customLabel1==='string'&&product.customLabel1.match(/^\s*(\d{1,2}\.\d{1,2}\.)\s*$/);
       const date=match&&bookStart?closestDate(match[1],bookStart):'';
       const availableFrom=date>=bookStart&&(!bookEnd||date<=bookEnd)?date:'';
       const image=offerImageURL('Aldi',product.photoSharingUrl);
-      // Publitas includes reference prices for some promotions. Leave the list price open unless the printed price is detected.
+      // When a promotion is present, `price` is the crossed-out reference price.
+      const regular=publisherPrice(product.price);
+      const discounted=publisherPrice(product.discountedPrice);
+      const price=product.discountedPrice==null||product.discountedPrice===''?regular:discounted!=null&&discounted<=regular?discounted:null;
+      const packLabel=product.customLabel2||product.description||'';
+      const {size,unit}=packSize(packLabel);
+      const pack=!/bzw\.|\boder\b|\d\s*[–—]\s*\d/i.test(packLabel)&&/\b\d+[\s-]*(?:kg|g|ml|cl|l|er|stück|stk)\b/i.test(packLabel)?{quantity:size,unit}:{};
+      const condition=/\bapp[\s-]*preis\b|\bmit (?:der )?aldi.{0,10}\bapp\b/i.test([product.customLabel12,product.description].join(' '))?'App-Preis':'';
       result.push({name:title(product.title),x:(left+width*(i+.5)/products.length)*100,y:(top+height/2)*100,
-        width:width/products.length*100,height:height*100,...(image?{image}:{}),...(availableFrom?{availableFrom}:{})});
+        width:width/products.length*100,height:height*100,...pack,...(price!=null?{price,priceSource:'retailer'}:{}),
+        ...(condition?{condition}:{}),...(image?{image}:{}),...(availableFrom?{availableFrom}:{})});
     });
   }
   return result;

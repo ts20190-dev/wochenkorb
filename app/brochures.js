@@ -23,6 +23,38 @@ export function matchesBrochure(offer,book) {
   return (!book.end||offer.start<=book.end)&&(!book.start||offer.end>=book.start);
 }
 
+export function matchFlyerOffer(product,offers) {
+  const linked=product.offerId&&offers.find(offer=>offer.id===product.offerId);
+  if(linked) return linked;
+  const label=value=>normalize(value??'').replace(/ \d+(?: \d+)? (?:kg|g|ml|cl|l|stk)$/,'');
+  const name=label(product.name);
+  if(!name) return;
+  const matches=offers.filter(offer=>label(offer.name)===name&&
+    (!product.unit||offer.unit===product.unit&&offer.size===product.quantity)&&
+    (!product.availableFrom||offer.start<=product.availableFrom&&product.availableFrom<=offer.end)&&
+    (product.priceSource!=='retailer'||offer.price===product.price&&Boolean(offer.condition)===Boolean(product.condition)));
+  if(matches.length===1) return matches[0];
+}
+
+export function brochurePriceOffers(books){
+  const offers=new Map();
+  for(const book of books){
+    if(book.edition!=='Süd'||book.store!=='Aldi'||!book.start||!book.end) continue;
+    for(const page of book.pages){
+      for(const product of page.products??[]){
+        const start=product.availableFrom||book.start;
+        if(product.priceSource!=='retailer'||product.condition||!Number.isFinite(product.price)||
+          !Number.isFinite(product.quantity)||product.quantity<=0||!['g','ml','Stk'].includes(product.unit)||
+          start<book.start||start>book.end) continue;
+        const id=JSON.stringify([book.id,normalize(product.name),start,product.unit,product.quantity,product.price]);
+        offers.set(id,{id,store:book.store,edition:book.edition,name:product.name,start,end:book.end,
+          size:product.quantity,unit:product.unit,price:product.price,image:product.image});
+      }
+    }
+  }
+  return [...offers.values()];
+}
+
 export function brochureScanKey(book,page) {
   return [book.id,book.revision||(book.store==='Edeka'?book.updated:''),page.image].join('|');
 }
@@ -58,7 +90,8 @@ export function sameFlyerProduct(a,b) {
 export function mergeFlyerProducts(official,recognized) {
   const products=official.map(product=>({...product}));
   for(const item of recognized){
-    const matching=products.find(product=>Math.hypot(product.x-item.x,product.y-item.y)<16&&sameFlyerProduct(product,item));
+    const matching=products.find(product=>sameFlyerProduct(product,item)&&
+      (flyerAreaContains(product,item.x,item.y)||Math.hypot(product.x-item.x,product.y-item.y)<16));
     if(!matching){products.push(item);continue;}
     if(matching.price==null&&!matching.offerId&&Number.isFinite(item.price)) matching.price=item.price;
   }

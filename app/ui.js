@@ -2,7 +2,7 @@ import * as db from './data.js';
 import * as e from './engine.js';
 import {marketDirectory,nearbyMarkets,searchMarkets,locate} from './markets.js';
 import {offerImageURL} from './offer-images.js';
-import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure,brochureScanKey,closestBrochureItem,brochureSwipeStep,mergeFlyerProducts,flyerProductCrop,flyerAreaContains} from './brochures.js';
+import {brochureImage,brochureSource,brochurePageIndex,matchesBrochure,matchFlyerOffer,brochurePriceOffers,brochureScanKey,closestBrochureItem,brochureSwipeStep,mergeFlyerProducts,flyerProductCrop,flyerAreaContains} from './brochures.js';
 import {recognize,barcodeFromImage,productName} from './capture.js';
 
 const $=id=>document.getElementById(id);
@@ -79,6 +79,7 @@ receiveInvite();
 if(!location.hash&&validInvite(pendingInvite)) history.replaceState(null,'',location.pathname+location.search+'#einladung');
 let brochureMode=startParams.get('ansicht')==='prospekt';
 let brochures=[];
+let brochureOffers=[];
 let brochuresLoaded=false;
 let brochureId='';
 let brochureStore='';
@@ -203,11 +204,11 @@ function toast(message,undo=false) {
 }
 const regionalOffers=()=>offers.filter(o=>(o.region==='bundesweit'||o.region===offerRegion())&&(!o.edition||!selectedAldiEdition()||o.edition===selectedAldiEdition()));
 const listedOffers=()=>regionalOffers().filter(o=>o.end>=e.today()&&o.start<=e.shift(e.today(),7));
-const planningOffers=()=>regionalOffers().filter(o=>
-  (!o.edition||o.edition===selectedAldiEdition())
-  &&!o.condition&&!o.priceUnverified
-  &&(!o.marketId||settings().markets?.[o.store]?.id===o.marketId)
-);
+function planningOffers(){
+  const edition=selectedAldiEdition(), markets=settings().markets;
+  return [...regionalOffers(),...brochureOffers].filter(o=>(!o.edition||o.edition===edition)
+    &&!o.condition&&!o.priceUnverified&&(!o.marketId||markets?.[o.store]?.id===o.marketId));
+}
 function weekStart(day) {
   const weekday=new Date(day+'T12:00:00').getDay();
   return e.shift(day,-((weekday+6)%7));
@@ -438,7 +439,8 @@ function brochureShelf(available){
 }
 
 function pageProducts(book,page) {
-  const offersById=new Map(regionalOffers().filter(o=>o.end>=e.today()&&matchesBrochure(o,book)).map(o=>[o.id,o]));
+  const candidates=regionalOffers().filter(o=>o.end>=e.today()&&matchesBrochure(o,book));
+  const offersById=new Map(candidates.map(o=>[o.id,o]));
   const mapped=(page.hotspots??[]).filter(spot=>offersById.has(spot.offerId)&&
     [spot.x,spot.y].every(value=>Number.isFinite(value)&&value>=0&&value<=100))
     .map(spot=>({...spot,name:offersById.get(spot.offerId).name}));
@@ -448,13 +450,15 @@ function pageProducts(book,page) {
   const positioned=mergeFlyerProducts(official,scannedItems(book,page).map(item=>({...item,
     hidePin:official.some(product=>flyerAreaContains(product,item.x,item.y))
   })));
-  const related=(page.relatedIds??[]).filter(offerId=>offersById.has(offerId)&&!positioned.some(item=>
-    item.offerId===offerId||e.normalize(item.name)===e.normalize(offersById.get(offerId).name))).map(offerId=>({offerId}));
-  return [...positioned,...related].map(item=>{
-    const offer=offersById.get(item.offerId);
+  const withOffer=item=>{
+    const offer=matchFlyerOffer(item,candidates);
     return {...item,offer,name:offer?.name??item.name,price:offer?.price??item.price,
-      quantity:offer?.size??1,unit:offer?.unit??'Stk'};
-  });
+      quantity:offer?.size??item.quantity??1,unit:offer?.unit??item.unit??'Stk'};
+  };
+  const products=positioned.map(withOffer);
+  const related=(page.relatedIds??[]).filter(offerId=>offersById.has(offerId)&&!products.some(item=>
+    item.offer?.id===offerId||e.normalize(item.name)===e.normalize(offersById.get(offerId).name)));
+  return [...products,...related.map(offerId=>withOffer({offerId}))];
 }
 
 function listProduct(product,book,rows) {
@@ -462,7 +466,9 @@ function listProduct(product,book,rows) {
     (!product.offer||row.offerId===product.offer.id));
 }
 
-const flyerProductEstimate=product=>!product.offer||Boolean(product.offer.priceUnverified||product.offer.condition);
+const flyerProductEstimate=product=>Boolean(product.offer
+  ?product.offer.priceUnverified||product.offer.condition
+  :product.condition||product.priceSource!=='retailer');
 const flyerAmount=(product,count)=>Math.max(1,Math.min(Math.floor(100000/Math.max(1,Number(product.quantity))),99,count));
 
 function showBookProduct(book,product,trigger){
@@ -482,6 +488,7 @@ function showBookProduct(book,product,trigger){
   flyerSelection={book,product,focus:trigger?.dataset.bookView==='pin'?trigger.dataset.id:undefined};
   modal(esc(product.name),visual+'<div class="flyer-detail-info"><span>'+esc(market)+'</span>'
     +(product.unit!=='Stk'||product.quantity>1?'<span>'+metric(product.quantity,product.unit)+' pro Packung</span>':'')
+    +(product.offer?.condition||product.condition?'<span>'+esc(product.offer?.condition||product.condition)+'</span>':'')
     +'</div><form id="flyer-selection"><input type="hidden" name="count" value="1">'
     +'<span id="flyer-selection-price" class="price" aria-live="polite"></span><div id="flyer-price-comparison"></div>'
     +(inList?'<p class="flyer-already">'+icon('check')+' Auf der Einkaufsliste</p>':'<div class="flyer-detail-actions">'
@@ -584,8 +591,8 @@ function flyerProductPanel(book){
   const tiles=flyerProducts(book,selectedBookPage(book)).map((product,i)=>{
     const picture=offerImageURL(book.store,product.offer?.image??product.image);
     const visual=picture?'<span class="offer-visual" aria-hidden="true"><span>'+productIcon(product.name)+'</span><img src="'+esc(picture)+'" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>':'';
-    const info='<span class="flyer-product-info"><strong>'+esc(product.name)+'</strong>'
-      +(product.price!=null?'<small>'+(!product.offer||product.offer.priceUnverified?'ca. ':'')+euro(product.price)+'</small>':'')+'</span>';
+    const info='<span class="flyer-product-info"><strong>'+esc(product.name)+'</strong><small>'
+      +(Number.isFinite(product.price)?(flyerProductEstimate(product)?'ca. ':'')+euro(product.price):'Preis offen')+'</small></span>';
     return brochureProductButton(product,i,product.inList,'product',visual+info+'<span class="flyer-product-icon">'+icon(product.inList?'check':'plus')+'</span>');
   }).join('');
   return (tiles?'<div class="flyer-products">'+tiles+'</div>':empty(scansLoaded?
@@ -867,19 +874,23 @@ function recipeReplaceHint(day){
   const meal=db.get('plan',day), recipe=recipes()[meal?.recipe];
   return recipe?esc(meal.cooked?'An diesem Tag ist das Gericht bereits als gekocht markiert.':'Ersetzt '+recipe.name+' an diesem Tag.'):'';
 }
-function recipeIngredientsAndCosts(recipe,portions){
+function recipeIngredientsAndCosts(recipe,portions,day){
   const store=settings().store;
-  const {lines,total,missing}=e.recipeCosts(recipe,portions,{offers:planningOffers(),purchases:purchases(),store});
+  const priceDay=day>e.today()?day:e.today();
+  const {lines,total,missing}=e.recipeCosts(recipe,portions,{offers:planningOffers(),purchases:purchases(),store,day:priceDay});
   const originalPortions=portions===(recipe.servings??4);
   const summary=total==null?'Keine Preisangaben verfügbar.':missing
     ?'Bekannte Zutatenkosten ca. '+euro(total)+' · '+missing+' ohne Preis'
     :'Ca. '+euro(total)+' gesamt · '+euro(e.roundPrice(total/portions))+' pro Portion';
   return '<div class="card stack"><h3>Zutatenkosten</h3><p>'+summary+'</p>'
-    +(total!=null?'<small>Für die verwendeten Mengen. Basis sind Angebote und letzte Kaufpreise bei '+esc(store)+' sowie Richtpreise.</small>':'')
+    +(total!=null?'<small>Anteilig für die verwendeten Mengen.</small>':'')
+    +(!offersLoaded?'<small>Angebote werden geladen …</small>':store==='Aldi'&&!selectedAldiEdition()
+      ?action('ALDI Nord oder Süd wählen','markets','','linkbtn'):'')
     +'</div><div class="table">'+recipe.ingredients.map((item,index)=>{
-      const {quantity,price}=lines[index];
+      const {quantity,price,source,store:priceStore}=lines[index];
       const original=originalPortions&&item.original;
-      return '<div class="row line"><span class="grow">'+esc(original||item.name)+'</span>'
+      const priceSource=source==='offer'?'Angebot · '+priceStore:source==='purchase'?'Letzter Kauf · '+priceStore:'Richtpreis';
+      return '<div class="row line"><div class="grow">'+esc(original||item.name)+(price==null?'':'<small>'+esc(priceSource)+'</small>')+'</div>'
         +(item.unmeasured||original?'':'<strong>'+metric(quantity,item.measure??item.unit)+'</strong>')
         +'<small class="price">'+(price==null?'Preis offen':euro(price))+'</small></div>';
     }).join('')+'</div>';
@@ -894,7 +905,7 @@ function renderRecipe(mealId,choice,day=''){
   modal(esc(recipe.name),'<div class="stack">'+recipePhoto(recipe)+'<p class="muted">'+recipe.minutes+' Min. · '+recipeSourceLabel(recipe)
    +(recipe.author?' · '+esc(recipe.author):'')+'</p>'
    +(meal?.leftover?'<p>Das bereits gekochte Essen aufwärmen. Die Zutatenkosten sind beim ursprünglichen Gericht enthalten.</p>'
-     :'<div id="recipe-ingredients-costs" class="stack">'+recipeIngredientsAndCosts(recipe,portions)+'</div>'
+     :'<div id="recipe-ingredients-costs" class="stack">'+recipeIngredientsAndCosts(recipe,portions,meal?.day??initialDay)+'</div>'
      +'<p class="detail">'+esc(recipe.instructions)+'</p>'+source)
    +'<div class="actions">'+action('👍 Gefällt mir','rating-up',recipe.id,db.get('rating',voteId(recipe.id))?.value===1?'primary':'')
    +action('👎 Weniger davon','rating-down',recipe.id,db.get('rating',voteId(recipe.id))?.value===-1?'primary':'')
@@ -906,9 +917,16 @@ function renderRecipe(mealId,choice,day=''){
      +'</div>'+pantryChoices(recipe)+'<p class="muted" id="recipe-replace">'+recipeReplaceHint(initialDay)+'</p>'
      +button('In den Wochenplan')+'<p id="recipe-status" role="status"></p></form>'
      +action('Zur Rezeptsammlung','recipe-library',day,'linkbtn'):'')+'</div>');
-  const portionInput=$('recipe-assign')?.elements.portions;
-  portionInput?.addEventListener('input',()=>{
-    if(portionInput.validity.valid) $('recipe-ingredients-costs').innerHTML=recipeIngredientsAndCosts(recipe,portionInput.valueAsNumber);
+  const costs=$('recipe-ingredients-costs'), assignment=$('recipe-assign');
+  const updateCosts=()=>{
+    const portionInput=assignment?.elements.portions;
+    const dayInput=assignment?.elements.day;
+    if(assignment&&(!portionInput.validity.valid||!dayInput.validity.valid)) return;
+    costs.innerHTML=recipeIngredientsAndCosts(recipe,portionInput?.valueAsNumber??portions,dayInput?.value??meal?.day??initialDay);
+  };
+  costs?.addEventListener('offers-updated',updateCosts);
+  assignment?.addEventListener('input',event=>{
+    if(event.target.name==='portions'||event.target.name==='day') updateCosts();
   });
 }
 function capture(type,start) {
@@ -949,7 +967,7 @@ function syncPlanShopping(start){
       let suffix=0;
       while(weekly.some(item=>item.id===id)) id=planKey+'|'+(++suffix);
     }
-    const offerImage=offers.find(offer=>offer.id===line.offerId)?.image;
+    const offerImage=offers.find(offer=>offer.id===line.offerId)?.image??brochureOffers.find(offer=>offer.id===line.offerId)?.image;
     next.set(id,{...line,planKey,done:false,...(offerImage?{offerImage}:{})});
   }
   for(const row of weekly) if(!row.done&&!next.has(row.id)) db.remove('list',row.id);
@@ -1670,8 +1688,10 @@ db.initialize();
 render();
 async function loadBrochures(){
   brochures=await fetch('./brochures.json',{cache:'no-store'}).then(response=>response.ok?response.json():[]).then(rows=>Array.isArray(rows)?rows:[]).catch(()=>[]);
+  brochureOffers=brochurePriceOffers(brochures);
   brochuresLoaded=true;
   render();
+  if(dialog.open) $('recipe-ingredients-costs')?.dispatchEvent(new Event('offers-updated'));
   const lookup=await fetch('./brochure-ocr.json',{cache:'no-store'}).then(response=>response.ok?response.json():null).catch(()=>null);
   brochureScans=[1,2,3,4].includes(lookup?.revision)&&lookup.pages?lookup.pages:{};
   scansLoaded=true;
@@ -1685,6 +1705,7 @@ async function loadOffers(){
   offers=[...new Map([...rows,...(Array.isArray(extra)?extra:[])].map(row=>[row.id,row])).values()];
   offersLoaded=true;
   render();
+  if(dialog.open) $('recipe-ingredients-costs')?.dispatchEvent(new Event('offers-updated'));
 }
 if(regionHint) void marketDirectory().then(directory=>{
   const match=searchMarkets(directory,regionHint).find(row=>row.chain==='Aldi'&&row.postcode===regionHint&&row.edition);

@@ -154,8 +154,23 @@ test('Rezeptkosten verwenden anteilige Mengen und kennzeichnen Zutaten ohne Prei
   const priced=recipeCosts(recipe,2,{day:start,store:'Lidl',
     offers:[{...dates,store:'Lidl',name:'Tomaten',unit:'g',size:500,price:2}],
     purchases:[{day:start,store:'Lidl',name:'Reis',unit:'g',quantity:500,price:1.5}]});
-  assert.deepEqual(priced,{lines:[{quantity:200,price:.8},{quantity:100,price:.3},{quantity:0,price:null}],total:1.1,missing:1});
+  assert.deepEqual(priced,{lines:[{quantity:200,price:.8,source:'offer',store:'Lidl'},
+    {quantity:100,price:.3,source:'purchase',store:'Lidl'},{quantity:0,price:null}],total:1.1,missing:1});
   assert.equal(recipeCosts({ingredients:[{name:'Salz',quantity:0,unmeasured:true}]},4).total,null);
+});
+
+test('Rezeptkosten finden passende Marktangebote und halten Richtpreise und Einkaufsmenge auseinander',()=>{
+  const needs=[{name:'Frische Tomaten',quantity:400,unit:'g'}, {name:'Kartoffel',quantity:750,unit:'g'}];
+  const offer={...dates,id:'tomato',name:'EDEKA Herzstücke Mini Pflaumentomaten',store:'Edeka',unit:'g',size:250,price:1.99};
+  const choices=[offer,{...offer,price:1,condition:'App-Preis'},{...offer,price:.5,start:shift(start,1)},
+    {...offer,price:.4,name:'Getrocknete Tomaten'}];
+  const result=recipeCosts({ingredients:needs},4,{offers:choices,store:'Aldi',day:start});
+  assert.deepEqual(result.lines,[{quantity:400,price:3.18,source:'offer',store:'Edeka'},
+    {quantity:750,price:1.2,source:'estimate'}]);
+  const shopping=optimize(withRecentPrices(needs,[],'Aldi',start),[offer],20,2,'Aldi',start);
+  assert.equal(shopping.lines[0].store,'Aldi');
+  const withoutEstimate=optimize(needs,[offer],20,2,'Aldi',start);
+  assert.deepEqual(withoutEstimate.lines.map(line=>[line.quantity,line.price]),[[500,3.98],[750,null]]);
 });
 
 

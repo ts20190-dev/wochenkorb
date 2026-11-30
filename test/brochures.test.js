@@ -84,19 +84,34 @@ test('Prospekte blättern nur bei einem deutlichen horizontalen Wischen',()=>{
 
 test('ALDI übernimmt Artikelpositionen und führt OCR-Treffer am selben Produkt zusammen',()=>{
   const row={type:'product',clickable:true,position:{left:.1,top:.2,width:.4,height:.2},products:[
-    {title:'Spitzpaprika rot',price:'2.99',customLabel1:'3.12.',photoSharingUrl:'https://aldi-assets.publitas.com/paprika.png'},
+    {title:'Spitzpaprika rot',price:'2.99',discountedPrice:'1.99',customLabel1:'3.12.',customLabel2:'je 500-g-Packung',photoSharingUrl:'https://aldi-assets.publitas.com/paprika.png'},
     {title:'Serviervorschlag für die Feiertage',price:''}
   ]};
   const [product]=parseSuedProducts([row],'2026-11-30','2026-12-05');
   assert.equal(product.name,'Spitzpaprika rot');
   assert.equal(Math.round(product.x),30);
   assert.equal(product.availableFrom,'2026-12-03');
-  assert.equal(product.price,undefined);
+  assert.deepEqual([product.price,product.priceSource,product.quantity,product.unit],[1.99,'retailer',500,'g']);
   assert.equal(product.image,'https://aldi-assets.publitas.com/paprika.png');
-  const merged=mergeFlyerProducts([product],[{name:'Spitzpaprika',x:30,y:31,price:1.99},{name:'Spitzpaprika',x:70,y:70}]);
+  const merged=mergeFlyerProducts([product],[{name:'Spitzpaprika',x:47,y:37,price:2.99},{name:'Spitzpaprika',x:70,y:70}]);
   assert.equal(merged.length,2);
   assert.equal(merged[0].price,1.99);
   assert.equal(merged[0].width,40);
+});
+
+test('ALDI-Prospektpreise werden nur mit eindeutiger Packung und ohne App-Bedingung für Rezepte verwendet',async()=>{
+  const {brochurePriceOffers,matchFlyerOffer}=await import('../app/brochures.js');
+  const fields={start:'2026-11-30',end:'2026-12-05'};
+  const product={name:'Bio-Karotten',price:1.11,priceSource:'retailer',quantity:1000,unit:'g',availableFrom:'2026-12-03'};
+  const catalog={id:'web-offer',...fields,name:'Bio Karotten 1 kg',size:1000,unit:'g',price:1.11};
+  const other={...catalog,id:'other',size:500};
+  assert.equal(matchFlyerOffer(product,[catalog,other]),catalog);
+  assert.equal(matchFlyerOffer(product,[catalog,{...catalog,id:'same'}]),undefined);
+  const book={id:'aldi-sued:test',store:'Aldi',edition:'Süd',...fields,pages:[{products:[product,
+    {...product,name:'App-Artikel',condition:'App-Preis'},{...product,name:'Packung unbekannt',quantity:undefined}]}]};
+  const offers=brochurePriceOffers([book]);
+  assert.equal(offers.length,1);
+  assert.deepEqual([offers[0].price,offers[0].size,offers[0].start,offers[0].end],[1.11,1000,'2026-12-03','2026-12-05']);
 });
 
 test('Produktausschnitte bleiben an den Seitenrändern innerhalb des Originals',()=>{
