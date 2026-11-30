@@ -89,7 +89,7 @@ export function recipeIngredients(text,{imported=false}={}){
   });
 }
 
-export function planWeek({start, portions, effort, avoid = '', ratings = {}, pantry = [], daycare = {}, history = [], catalog=recipeBook, fixed=[]}) {
+export function planWeek({start, portions, effort, avoid = '', ratings = {}, pantry = [], daycare = {}, history = [], catalog=recipeBook, fixed=[], offers=[]}) {
   const used = new Map();
   const avoided = avoid.split(',').map(normalize).filter(Boolean);
   const available = pantry.map(p => ({...p}));
@@ -112,10 +112,11 @@ export function planWeek({start, portions, effort, avoid = '', ratings = {}, pan
       continue;
     }
     leftovers = null;
+    const deals = activeOffers(offers, day);
     const options = Object.values(catalog).filter(recipe => !avoided.some(word => normalize(recipe.name).includes(word) || recipe.ingredients.some(i => normalize(i.name).includes(word))));
     const score = recipe => {
       const amount = recipe.ingredients.reduce((total, item) => item.unmeasured?total:total + Math.min(1, available.filter(p => normalize(p.name) === normalize(item.name) && p.unit === item.unit && (!p.expiry || p.expiry >= day)).reduce((n,p) => n + p.quantity * (p.expiry && daysBetween(day,p.expiry) <= 2 ? 1.7 : 1),0) / (item.quantity * portions/(recipe.servings??4))),0);
-      return amount * 2 + (ratings[recipe.id] ?? 0) * 3 + (recipe.own?1.5:0) - (used.get(recipe.group) ?? 0) * 5 - (lunch.includes(recipe.group) ? 8 : 0) - Math.max(0, recipe.minutes - effort) / 3 - history.filter(h => h.recipe === recipe.id && h.day < start && daysBetween(h.day,start) <= 10).length;
+      return amount * 2 + Math.min(4, recipeOfferMatches(recipe, deals).length * 2) + (ratings[recipe.id] ?? 0) * 3 + (recipe.own?1.5:0) - (used.get(recipe.group) ?? 0) * 5 - (lunch.includes(recipe.group) ? 8 : 0) - Math.max(0, recipe.minutes - effort) / 3 - history.filter(h => h.recipe === recipe.id && h.day < start && daysBetween(h.day,start) <= 10).length;
     };
     const recipe = options.sort((a,b) => score(b)-score(a))[0];
     if (!recipe) break;
@@ -141,7 +142,7 @@ const byExpiry = (a,b) => (a.expiry || '9999').localeCompare(b.expiry || '9999')
 export function needsForPlan(plan, pantry, catalog=recipeBook) {
   const stock = pantry.map(p => ({...p})).sort(byExpiry);
   const needs = new Map();
-  for (const meal of plan.filter(m => !m.leftover).sort((a,b) => a.day.localeCompare(b.day))) {
+  for (const meal of plan.filter(m => !m.leftover && !m.cooked).sort((a,b) => a.day.localeCompare(b.day))) {
     const recipe=catalog[meal.recipe];
     if(!recipe) continue;
     for (const item of recipe.ingredients) {
@@ -153,7 +154,7 @@ export function needsForPlan(plan, pantry, catalog=recipeBook) {
         p.quantity -= take;
         amount -= take;
       }
-      if (amount > 0) needs.set(key,{...item,quantity:(needs.get(key)?.quantity ?? 0)+amount, neededThrough:meal.day});
+      if (amount > 0 && !meal.onHand?.includes(key)) needs.set(key,{...item,quantity:(needs.get(key)?.quantity ?? 0)+amount, neededThrough:meal.day});
     }
   }
   return [...needs.values()];
@@ -172,6 +173,11 @@ export function sameIngredient(name, candidate) {
   const label=normalize(candidate).replace(/^bio /,'').replace(/ \d+(?: \d+)? (?:g|kg|ml|l)$/, '');
   if(key==='tomaten'&&/^(?:cherry|cocktail|roma|dattel|mini) rispentomaten$/.test(label)) return true;
   return key===label || Boolean(ingredientVariants[key]?.test(label));
+}
+export function recipeOfferMatches(recipe, offers) {
+  return recipe.ingredients.filter(item => !item.unmeasured && !item.measure &&
+    offers.some(offer => offer.unit === item.unit && offer.size > 0 && Number.isFinite(offer.price) &&
+      sameIngredient(item.name, offer.name)));
 }
 export function optimize(needs, offers, budget, maxStores, regularStore = 'Lidl', now = today()) {
   const available = activeOffers(offers, now);
@@ -244,4 +250,59 @@ export function withRecentPrices(needs,purchases,store,day=today()) {
     const pack=item.pack??latest.quantity;
     return {...item,pack,cost:latest.price/latest.quantity*pack};
   });
+}
+
+export const roundPrice = amount => Math.round((amount + Number.EPSILON) * 100) / 100;
+
+export function lastPaidPrice(item, purchases, day = today()) {
+  const name = normalize(item.name);
+  return purchases.filter(purchase => purchase.day <= day && purchase.unit === item.unit &&
+    normalize(purchase.name) === name && purchase.quantity > 0 &&
+    Number.isFinite(purchase.price) && purchase.price >= 0)
+    .sort((a, b) => b.day.localeCompare(a.day) || (b.updated_at ?? '').localeCompare(a.updated_at ?? ''))[0];
+}
+
+export function comparePrice(item, previous) {
+  if (!(previous?.price > 0) || !(item.quantity > 0) || !Number.isFinite(item.price)) return null;
+  const reference = previous.price / previous.quantity * item.quantity;
+  const difference = item.price - reference;
+  return {amount: roundPrice(Math.abs(difference)), percent: Math.round(Math.abs(difference) / reference * 100), cheaper: difference < 0};
+}
+
+export function quantityStep(item) {
+  if (item.packSize > 0) return item.packSize;
+  if (item.packs > 0 && item.quantity > 0) return item.quantity / item.packs;
+  return item.unit === 'Stk' ? 1 : 50;
+}
+
+export function adjustListQuantity(item, direction) {
+  const step = quantityStep(item);
+  const quantity = Math.round((item.quantity + direction * step) * 1000) / 1000;
+  if (quantity < Math.min(item.packSize > 0 || item.packs > 0 ? step : 1, item.quantity) || quantity > 100000 || quantity === item.quantity) return item;
+  const unitPrice = item.quantityPrice ?? (Number.isFinite(item.price) ? item.price / item.quantity : null);
+  return {...item, quantity, quantityPrice: unitPrice,
+    ...(item.packs > 0 ? {packs: item.packs + direction, packSize: step} : {}),
+    price: unitPrice == null ? null : roundPrice(unitPrice * quantity)};
+}
+
+
+export function recipeCosts(recipe, portions, {offers = [], purchases = [], store, day = today()} = {}) {
+  const available = activeOffers(offers, day);
+  const scale = portions / (recipe.servings ?? 4);
+  const lines = recipe.ingredients.map(ingredient => {
+    const quantity = ingredient.quantity * scale;
+    if (ingredient.unmeasured || ingredient.measure || !(quantity > 0)) return {quantity, price: null};
+    const rates = available.filter(offer => offer.store === store && offer.unit === ingredient.unit &&
+      sameIngredient(ingredient.name, offer.name) && offer.size > 0 &&
+      Number.isFinite(offer.price) && offer.price >= 0).map(offer => offer.price / offer.size);
+    const previous = lastPaidPrice(ingredient, purchases.filter(purchase => purchase.store === store &&
+      purchase.day <= day && daysBetween(purchase.day, day) <= 90), day);
+    const baseline = Number.isFinite(ingredient.cost) && ingredient.cost >= 0 && ingredient.pack > 0
+      ? ingredient.cost / ingredient.pack : null;
+    const rate = rates.length ? Math.min(...rates) : previous ? previous.price / previous.quantity : baseline;
+    return {quantity, price: rate == null ? null : roundPrice(rate * quantity)};
+  });
+  const priced = lines.filter(line => line.price != null);
+  const total = priced.length ? roundPrice(priced.reduce((sum, line) => sum + line.price, 0)) : null;
+  return {lines, total, missing: lines.length - priced.length};
 }

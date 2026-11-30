@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeOffers, consumption, daycareLines, needsForPlan, optimize, planWeek, receiptLines, recipeBook, shift, withRecentPrices} from '../app/engine.js';
+import {activeOffers, adjustListQuantity, comparePrice, lastPaidPrice, consumption, daycareLines, needsForPlan, optimize, planWeek, receiptLines, recipeBook, recipeCosts, shift, withRecentPrices} from '../app/engine.js';
 import {normalizeOffer} from '../scripts/import-offers.mjs';
 
 const start='2026-02-02';
@@ -118,4 +118,61 @@ test('Chefkoch-Import löst Rezeptbild, Autor und verschachtelte Schritte auf',a
   assert.equal(chefkochRecipeURL('https://www.chefkoch.de.example.org/rezepte/12345678/Test.html'),null);
   assert.deepEqual(parseChefkochRecipe(html,url),
     {name:'Testgericht',author:'Person',source:url,image,servings:4,minutes:25,ingredients:'300 g Kartoffeln',instructions:'Schälen & waschen.\n\nKochen.'});
+});
+
+
+test('Mengenänderungen verwenden Packungsgrößen und runden den Preis ohne Rundungsdrift',()=>{
+  const item={quantity:1500,unit:'g',packs:3,price:4.99};
+  const fewer=adjustListQuantity(item,-1);
+  assert.equal(fewer.quantity,1000);
+  assert.equal(fewer.price,3.33);
+  assert.equal(adjustListQuantity(fewer,1).price,4.99);
+  const single=adjustListQuantity(fewer,-1);
+  assert.equal(adjustListQuantity(single,-1),single);
+  const loose={quantity:20,unit:'g',price:null};
+  assert.equal(adjustListQuantity(adjustListQuantity(loose,1),-1).quantity,20);
+});
+
+test('Preisvergleich verwendet den jüngsten Kauf mit gleicher Einheit und rechnet auf die Zielmenge um',()=>{
+  const item={name:'Milch',quantity:1000,unit:'ml',price:1.5};
+  const history=[
+    {name:'Milch',day:'2026-02-01',quantity:500,unit:'ml',price:1},
+    {name:'Milch',day:'2026-02-02',quantity:1,unit:'Stk',price:3}
+  ];
+  const previous=lastPaidPrice(item,history,start);
+  assert.deepEqual(comparePrice(item,previous),{amount:.5,percent:25,cheaper:true});
+  assert.equal(comparePrice(item,{...previous,price:0}),null);
+});
+
+
+test('Rezeptkosten verwenden anteilige Mengen und kennzeichnen Zutaten ohne Preis',()=>{
+  const recipe={servings:4,ingredients:[
+    {name:'Tomaten',quantity:400,unit:'g',cost:3,pack:500},
+    {name:'Reis',quantity:200,unit:'g',cost:2,pack:1000},
+    {name:'Salz',quantity:0,unmeasured:true}
+  ]};
+  const priced=recipeCosts(recipe,2,{day:start,store:'Lidl',
+    offers:[{...dates,store:'Lidl',name:'Tomaten',unit:'g',size:500,price:2}],
+    purchases:[{day:start,store:'Lidl',name:'Reis',unit:'g',quantity:500,price:1.5}]});
+  assert.deepEqual(priced,{lines:[{quantity:200,price:.8},{quantity:100,price:.3},{quantity:0,price:null}],total:1.1,missing:1});
+  assert.equal(recipeCosts({ingredients:[{name:'Salz',quantity:0,unmeasured:true}]},4).total,null);
+});
+
+
+test('Vorratsauswahl gilt je Gericht und gekochte Gerichte erzeugen keinen Einkaufsbedarf',()=>{
+  const recipe={servings:4,ingredients:[{name:'Reis',quantity:200,unit:'g'}]};
+  const plan=[{recipe:'a',day:start,portions:4,onHand:['reis|g']},
+    {recipe:'a',day:shift(start,1),portions:4},{recipe:'a',day:shift(start,2),portions:4,cooked:true}];
+  assert.equal(needsForPlan(plan,[{name:'Reis',quantity:50,unit:'g'}],{a:recipe})[0].quantity,200);
+});
+
+test('Ein passendes gültiges Angebot beeinflusst den Wochenvorschlag',()=>{
+  const catalog={
+    pasta:{id:'pasta',name:'Pasta',group:'pasta',minutes:20,ingredients:[{name:'Nudeln',quantity:200,unit:'g'}]},
+    rice:{id:'rice',name:'Reis',group:'reis',minutes:20,ingredients:[{name:'Reis',quantity:200,unit:'g'}]}
+  };
+  const settings={start,portions:4,effort:30,catalog};
+  assert.equal(planWeek(settings)[0].recipe,'pasta');
+  assert.equal(planWeek({...settings,offers:[deal]})[0].recipe,'rice');
+  assert.equal(planWeek({...settings,offers:[{...deal,start:shift(start,1)}]})[0].recipe,'pasta');
 });

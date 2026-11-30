@@ -193,3 +193,23 @@ dialog.flyer-detail{
   --error:#ffb39e;--flyer-bg:#17221c;--today-line:#779985;--today-bg:#22332a;
   --toast-bg:#dfece2;--toast-ink:#18241e;
 }
+
+.grocery-basics{order:1;margin:0 0 16px;padding:10px 13px 13px;background:var(--surface);border:1px solid var(--line);border-radius:14px;min-width:0}
+.grocery-basics .spread{margin-bottom:5px}
+.grocery-basics .quick-products button{display:inline-flex;align-items:center;gap:5px;text-align:left;overflow-wrap:anywhere;min-width:0;max-width:100%}
+.grocery-basics .quick-products button:disabled{background:var(--soft);color:var(--muted);cursor:default}
+.grocery-basics svg{width:16px;height:16px}
+.list-view:has(.grocery-shortcuts.searching) .grocery-basics{order:2}
+#basics-status:empty{display:none}
+
+.grocery-quantity{display:flex;align-items:center;justify-content:space-between;gap:2px;margin-top:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.grocery-quantity button.icon{flex:none;min-width:44px;border:0;background:transparent;color:var(--green)}
+.grocery-quantity button:disabled{opacity:.4;cursor:default}
+.grocery-quantity svg{width:16px;height:16px}
+.grocery-quantity output{font-size:.8rem;text-align:center;font-variant-numeric:tabular-nums}
+.price-comparison{display:block;color:var(--muted)}
+@media(max-width:440px){.grocery-grid:has(.grocery-quantity){grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.recipe-pantry{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;border:1px solid var(--line);border-radius:10px;margin:0;padding:8px 12px;min-width:0}
+.recipe-pantry label{display:flex;align-items:center;gap:6px;min-height:32px}
+.recipe-pantry input{min-height:auto;accent-color:var(--green)}
