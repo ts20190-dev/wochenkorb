@@ -16,6 +16,17 @@ let status = '';
 const configOk = Boolean(config.url && config.key);
 export const configured = configOk;
 export const me = () => session?.user ?? null;
+const cleanName=name=>typeof name==='string'?name.trim().replace(/\s+/g,' '):'';
+export const displayName=()=>cleanName(me()?.user_metadata?.display_name).slice(0,60);
+function requiredName(name){
+  const clean=cleanName(name);
+  if(!clean||clean.length>60) throw Error('Gib einen Namen mit bis zu 60 Zeichen ein.');
+  return clean;
+}
+function saveSession(value){
+  session=value;
+  storage.setItem('wk:session',JSON.stringify(value?{user:{id:me().id,email:me().email,user_metadata:{display_name:displayName()}}}:null));
+}
 export const familyId = () => family;
 export const connection = () => !navigator.onLine ? 'Offline' : family ? status || 'Synchronisierung bereit' : 'Auf diesem Gerät';
 const persistence = () => {
@@ -26,7 +37,7 @@ export const get = (kind,id) => records[kind+':'+id]?.payload;
 export const all = kind => Object.values(records).filter(row=>row.kind===kind && !row.payload.deleted).map(row=>({...row.payload,id:row.id,actor:row.actor,updated_at:row.updated_at}));
 export function subscribe(fn) { notify=fn; }
 export function put(kind,id,payload) {
-  const row = {kind,id,payload,actor:mode==='local' ? 'Auf diesem Gerät' : me()?.email || 'Familienmitglied',updated_at:new Date().toISOString()};
+  const row = {kind,id,payload,actor:mode==='local' ? 'Auf diesem Gerät' : displayName() || me()?.email || 'Familienmitglied',updated_at:new Date().toISOString()};
   const key = kind+':'+id;
   records[key]=row;
   if(mode!=='local') queue.push({...row, household_id:mode});
@@ -44,8 +55,7 @@ async function client() {
     sdk.auth.onAuthStateChange((event,value)=>{
       if(event==='PASSWORD_RECOVERY') recovery=true;
       if(recovery&&value) setTimeout(notify,0);
-      session=value;
-      storage.setItem('wk:session',JSON.stringify(value ? {user:{id:value.user.id,email:value.user.email}} : null));
+      saveSession(value);
     });
   }
   return sdk;
@@ -152,16 +162,27 @@ export function takeAuthFeedback() {
   authFeedback='';
   return message;
 }
-export async function login(email,password,register) {
-  const db=await client();
+export async function login(email,password,register,name) {
+  const metadata=register?{display_name:requiredName(name)}:undefined;
   const clean=email.trim().toLowerCase();
+  const db=await client();
   const {data,error}=register
-    ? await db.auth.signUp({email:clean,password,options:{emailRedirectTo:authReturn()}})
+    ? await db.auth.signUp({email:clean,password,options:{emailRedirectTo:authReturn(),data:metadata}})
     : await db.auth.signInWithPassword({email:clean,password});
   if(error) throw Error(authMessage(error));
-  session=data.session;
-  if(session) await restore();
-  return Boolean(session);
+  saveSession(data.session);
+  if(data.session) await restore();
+  return Boolean(data.session);
+}
+export async function updateName(name){
+  const display_name=requiredName(name);
+  const db=await client();
+  const {data,error}=await db.auth.updateUser({data:{display_name}});
+  if(error) throw Error(authMessage(error));
+  if(session?.user.id===data.user?.id){
+    saveSession({...session,user:data.user});
+    notify();
+  }
 }
 export async function emailAction(email,kind) {
   const db=await client();
@@ -181,7 +202,7 @@ async function restore() {
   const db=await client();
   const {data:{session:active},error:sessionError}=await db.auth.getSession();
   if(sessionError) throw sessionError;
-  session=active;
+  saveSession(active);
   if(!active) return switchTo('');
   const {data,error}=await db.from('members').select('household_id').eq('user_id',active.user.id).limit(1).maybeSingle();
   if(error) throw error;

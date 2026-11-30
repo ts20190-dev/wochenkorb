@@ -264,16 +264,20 @@ let importedRecipe=null;
 let toastTimer;
 let route='';
 const metric=(quantity,unit)=>new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}).format(quantity)+' '+esc(unit);
-function toast(message,undo=false) {
-  const status=$('toast');
-  status.textContent=message;
-  if(undo) status.insertAdjacentHTML('beforeend',action('Rückgängig','book-undo'));
-  else brochureUndo=null;
+function clearToast(){
   clearTimeout(toastTimer);
-  toastTimer=setTimeout(()=>{
-    status.textContent='';
-    brochureUndo=null;
-  },undo?7000:4000);
+  $('toast').textContent='';
+  undoItem=null;
+  brochureUndo=null;
+}
+function toast(message,undoAction='') {
+  const status=$('toast');
+  clearTimeout(toastTimer);
+  if(undoAction!=='undo-item') undoItem=null;
+  if(undoAction!=='book-undo') brochureUndo=null;
+  status.innerHTML='<span class="toast-message">'+esc(message)+'</span>'
+    +(undoAction?action('Rückgängig',undoAction):'');
+  toastTimer=setTimeout(clearToast,undoAction==='book-undo'?7000:4000);
 }
 const regionalOffers=()=>offers.filter(o=>(o.region==='bundesweit'||o.region===offerRegion())&&(!o.edition||!selectedAldiEdition()||o.edition===selectedAldiEdition()));
 const listedOffers=()=>regionalOffers().filter(o=>o.end>=e.today()&&o.start<=e.shift(e.today(),7));
@@ -376,7 +380,6 @@ function shoppingPage() {
     +action(icon('mic')+' Diktieren','voice')+action(icon('scan')+' Barcode scannen','barcode')+action(icon('plus')+' Mit Details hinzufügen','edit-list')
     +action(icon('camera')+' Kassenzettel','receipt')+(group&&purchases(group).length?action('Einkäufe ansehen','history',group):'')
     +(!group?action('Filialen auswählen','markets'):'')+'</div></details></section>':'')
-    +(undoItem?'<div class="undo-strip"><span>'+esc(undoItem.name)+' im Korb</span>'+action('Rückgängig','undo-item',undoItem.id)+'</div>':'')
     +(groups||'<div class="grocery-empty">'+productVisual({name:''},'empty')+'<h2>'+(done.length?'Alles im Korb':'Deine Liste ist leer')+'</h2></div>')
     +(done.length?'<section class="grocery-finished"><div class="spread">'+action((showDone?'Ausblenden':'Im Korb anzeigen')+' ('+done.length+')','show-done')+(showDone&&!shopping?action('Erledigte entfernen','clear-done'):'')+'</div>'+(showDone?'<div class="grocery-grid">'+done.map(groceryTile).join('')+'</div>':'')+'</section>':'')
     +(!shopping?'<section class="grocery-shortcuts"><h2>Schnell hinzufügen</h2><div id="product-suggestions" class="quick-products">'+productSuggestions()+'</div></section>':'')
@@ -679,7 +682,7 @@ function addBookProduct(count){
   const target=focus===undefined?$('brochure-sheet'):main.querySelector('[data-book-view="pin"][data-id="'+CSS.escape(focus)+'"]');
   target?.focus({preventScroll:true});
   brochureUndo={...result,scope,added:db.get('list',result.id)};
-  toast(product.name+' auf der Liste „'+groupName(group)+'“',true);
+  toast(product.name+' auf der Liste „'+groupName(group)+'“','book-undo');
 }
 
 function brochureProductButton(product,i,inList,view,contents,style=''){
@@ -760,12 +763,14 @@ function render() {
   const context=shoppingScope()+'|'+activeGroup();
   if(context!==lastShoppingContext){
     lastShoppingContext=context;
-    shopping=false;shoppingStore='';showDone=false;undoItem=null;
+    shopping=false;shoppingStore='';showDone=false;
+    if(undoItem) clearToast();
   }
   const nav=tabs.map(([id,label,glyph])=>'<a href="#'+id+'" '+(route===id?'aria-current="page"':'')+'>'+icon(glyph)+'<span>'+label+'</span></a>').join('');
   $('side').innerHTML=nav; $('bottom').innerHTML=nav;
   $('connection').textContent=db.connection();
-  $('account').innerHTML='<span class="avatar">'+esc((db.me()?.email?.[0]||'F').toUpperCase())+'</span><span>Familie</span>';
+  const initial=[...db.displayName()][0]||db.me()?.email?.[0]||'F';
+  $('account').innerHTML='<span class="avatar">'+esc(initial.toLocaleUpperCase('de'))+'</span><span>Familie</span>';
   if(main.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return;
   if(route==='angebote'&&brochureMode&&flyerSwipe?.dragging&&flyerSwipe.sheet.isConnected) return;
   const oldSheet=$('brochure-sheet');
@@ -838,8 +843,9 @@ function authForm(mode='login',email='') {
     return;
   }
   const password=resetting?'':field('Passwort','password','','password',registering?'required minlength="8" autocomplete="new-password"':'required autocomplete="current-password"');
+  const name=registering?field('Name','name','','text','required maxlength="60" autocomplete="name" placeholder="z. B. Alex"'):'';
   const alt=registering||resetting?action('Zur Anmeldung','auth-login',email):action('Konto erstellen','auth-signup',email)+action('Passwort vergessen','auth-reset',email);
-  modal(title,'<form id="auth-form" data-mode="'+mode+'">'+field('E-Mail','email',email,'email','required autocomplete="email" autocapitalize="none"')
+  modal(title,'<form id="auth-form" data-mode="'+mode+'">'+name+field('E-Mail','email',email,'email','required autocomplete="email" autocapitalize="none"')
     +password+button(resetting?'Link anfordern':title)+'<p id="auth-status" role="status"></p><div class="actions">'+alt+'</div></form>'
     +(resetting?'':socialButtons()));
   void loadSocialButtons(dialog.querySelector('[data-social-auth]'));
@@ -876,16 +882,19 @@ function shareInvite(code){
 }
 function account() {
   const s=settings();
+  const name=db.displayName();
+  const profile=db.me()?'<div class="account-profile"><div><strong>'+esc(name||db.me().email)+'</strong>'
+    +(name?'<small>'+esc(db.me().email)+'</small>':'')+'</div>'+action(name?'Name ändern':'Name hinzufügen','profile-name','','soft')+'</div>':'';
   const group = !db.configured ? '<p class="muted">Lokaler Modus.</p>'
     : !db.me() ? '<div class="actions">'+action('Anmelden','auth-login','','primary')+action('Konto erstellen','auth-signup')+'</div>'
-    : db.familyId()?'<p>'+esc(db.me().email)+' · '+esc(db.connection())+'</p><div class="actions">'+action('Einladung erstellen','invite')+action('Abmelden','logout')+'</div>'
+    : db.familyId()?'<p class="muted">'+esc(db.connection())+'</p><div class="actions">'+action('Einladung erstellen','invite')+action('Abmelden','logout')+'</div>'
     : '<form id="join">'+field('Familienname','name','','text','maxlength="100"')+field('Einladungscode','code',pendingInvite)+button('Familie erstellen oder beitreten')+action('Abmelden','logout')+'</form>';
   const themePreference=document.documentElement.dataset.themePreference??'system';
   const appearance='<label>Darstellung<select id="theme-preference">'
     +[['system','Systemeinstellung'],['light','Hell'],['dark','Dunkel']].map(([value,label])=>
       '<option value="'+value+'"'+(value===themePreference?' selected':'')+'>'+label+'</option>'
     ).join('')+'</select></label>';
-  modal('Familie und Einstellungen','<div class="stack">'+group+appearance+action('Märkte und Region','markets')+'<form id="settings" class="section"><div class="formgrid">'
+  modal('Familie und Einstellungen','<div class="stack">'+profile+group+appearance+action('Märkte und Region','markets')+'<form id="settings" class="section"><div class="formgrid">'
     +field('Wochenbudget (€)','budget',s.budget,'number','min="1" max="10000" step=".01" required')+field('Portionen','portions',s.portions,'number','min="1" max="24" step=".5" required')
     +field('Kochzeit (Min.)','effort',s.effort,'number','min="5" max="180" required')+field('Max. Märkte','maxStores',s.maxStores,'number','min="1" max="3" required')+'</div>'
     +select('Stammmarkt','store',e.stores,s.store)+field('Region oder PLZ','region',s.region,'text','maxlength="60"')
@@ -1331,7 +1340,11 @@ document.addEventListener('click',async event=>{
       finally {el.disabled=false;}
     }
     if(task==='shopping'){shopping=!shopping;showDone=false;render();}
-    if(task==='shopping-store'){shoppingStore=id;showDone=false;undoItem=null;render();}
+    if(task==='shopping-store'){
+      shoppingStore=id;showDone=false;
+      if(undoItem) clearToast();
+      render();
+    }
     if(task==='choose-group') groupPicker();
     if(task==='select-group'||task==='family-list'){
       assertShoppingTarget(shoppingScope(),id);
@@ -1396,15 +1409,26 @@ document.addEventListener('click',async event=>{
     if(task==='toggle'){
       const item=db.get('list',id);
       if(!item||item.deleted) return;
-      undoItem=route==='einkauf'&&!item.done?{id,name:item.name}:null;
-      db.put('list',id,{...item,done:!item.done});
+      const updated={...item,done:!item.done};
+      if(updated.done) updated.checkedAt=new Date().toISOString();
+      else delete updated.checkedAt;
+      db.put('list',id,updated);
+      if(route==='einkauf'&&updated.done){
+        undoItem={id,checkedAt:updated.checkedAt};
+        toast(item.name+' im Korb','undo-item');
+      }else if(undoItem?.id===id) clearToast();
       main.querySelector('[data-action="toggle"][data-id="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
     }
-    if(task==='undo-item'){
+    if(task==='undo-item'&&undoItem){
+      const {id,checkedAt}=undoItem;
+      clearToast();
       const item=db.get('list',id);
-      undoItem=null;
-      if(item?.done&&!item.deleted) db.put('list',id,{...item,done:false});
-      else render();
+      if(route==='einkauf'&&item?.done&&!item.deleted&&item.checkedAt===checkedAt){
+        const updated={...item,done:false};
+        delete updated.checkedAt;
+        db.put('list',id,updated);
+        main.querySelector('[data-action="toggle"][data-id="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+      }
     }
     if(task==='open-offers'){dialog.close();offerStore='Aldi';offerMarket='';}
     if(task==='save-plan'&&pendingPlan){
@@ -1563,6 +1587,11 @@ document.addEventListener('click',async event=>{
       pendingInvite='';localStorage.removeItem(inviteStorageKey);location.hash='heute';
     }
     if(task==='copy'){await navigator.clipboard.writeText(id);toast(id.startsWith('http')?'Link kopiert':'Code kopiert');}
+    if(task==='profile-name'){
+      modal('Dein Name','<form id="profile"><p class="muted">Deine Familie sieht diesen Namen bei deinen Änderungen.</p>'
+        +field('Name','name',db.displayName(),'text','required maxlength="60" autocomplete="name"')+button('Namen speichern')
+        +'<p id="auth-status" role="status"></p></form>');
+    }
     if(task==='logout'){await db.logout();dialog.close();toast('Abgemeldet');}
   } catch(error){toast(error.message);}
 });
@@ -1748,11 +1777,16 @@ dialog.addEventListener('submit',async event=>{
         await db.emailAction(data.email,'reset');
         $('auth-status').textContent='Falls ein Konto zu dieser Adresse gehört, erhältst du einen Link.';
       } else {
-        const ready=await db.login(data.email,data.password,mode==='signup');
+        const ready=await db.login(data.email,data.password,mode==='signup',data.name);
         if(ready&&pendingInvite&&!db.familyId()){dialog.close();location.hash='einladung';render();}
         else if(ready) account();
         else authForm('waiting',data.email);
       }
+      return;
+    }
+    if(form.id==='profile'){
+      await db.updateName(data.name);
+      if(dialog.open&&form.isConnected){account();toast('Name gespeichert');}
       return;
     }
     if(form.id==='new-password'){
@@ -1957,7 +1991,10 @@ window.addEventListener('pageshow',event=>{
   if($('auth-status')) $('auth-status').textContent='';
   void loadSocialButtons(social);
 });
-window.addEventListener('hashchange',()=>{receiveInvite();document.activeElement?.blur();render();window.scrollTo(0,0);});
+window.addEventListener('hashchange',()=>{
+  if(undoItem) clearToast();
+  receiveInvite();document.activeElement?.blur();render();window.scrollTo(0,0);
+});
 main.addEventListener('submit',async event=>{
   if(event.target.id!=='accept-invite') return;
   event.preventDefault();
