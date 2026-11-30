@@ -1,4 +1,5 @@
 import * as db from './data.js';
+import {disablePush,disablePushOnLogout,enablePush,readPushSettings,sendPushTest} from './push.js';
 import * as e from './engine.js';
 import {marketDirectory,nearbyMarkets,searchMarkets,locate} from './markets.js';
 import {offerImageURL} from './offer-images.js';
@@ -24,6 +25,7 @@ const paths={
   store:'<path d="M4 10v10h16V10M3 10l2-6h14l2 6M3 10h18M10 15h4v5"/>',
   wallet:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 9h18m-5 5h2"/>',
   history:'<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
+  bell:'<path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7m4 10a2 2 0 0 0 4 0"/>',
   check:'<path d="m5 12 4 4L19 6"/>',plus:'<path d="M12 5v14M5 12h14"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',
   previous:'<path d="m14.5 6-6 6 6 6"/>',
   next:'<path d="m9.5 6 6 6-6 6"/>',
@@ -776,6 +778,10 @@ function offerLine(o) {
   return '<div class="row line offer-row">'+visual+'<div class="grow"><strong>'+esc(o.name)+'</strong><small>'+esc(store)+' · '+metric(o.size,o.unit)+' · '+timing+'</small>'+(o.condition?'<small>'+esc(o.condition)+'</small>':'')+discount+priceComparison({...o,quantity:o.size,estimate:Boolean(o.priceUnverified||o.condition)},activeGroup())+'</div><span class="price">'+(Number.isFinite(o.price)?euro(o.price):'Preis offen')+'</span>'+iconButton(inList?'Auf der Einkaufsliste':'Zur Liste hinzufügen',inList?'check':'plus','offer-add',o.id)+'</div>';
 }
 function render() {
+  if(location.hash==='#einkauf?familie=1'){
+    selectGroup('');
+    history.replaceState(null,'','#einkauf');
+  }
   route=location.hash.slice(1).split('?')[0];
   if(route!=='einladung'&&!tabs.some(t=>t[0]===route)) route='heute';
   const context=shoppingScope()+'|'+activeGroup();
@@ -912,11 +918,66 @@ function account() {
     +[['system','Systemeinstellung'],['light','Hell'],['dark','Dunkel']].map(([value,label])=>
       '<option value="'+value+'"'+(value===themePreference?' selected':'')+'>'+label+'</option>'
     ).join('')+'</select></label>';
-  modal('Familie und Einstellungen','<div class="stack">'+profile+group+appearance+action('Märkte und Region','markets')+'<form id="settings" class="section"><div class="formgrid">'
+  modal('Familie und Einstellungen','<div class="stack">'+profile+group
+    +(db.configured&&db.me()?action(icon('bell')+' Mitteilungen','push-settings'):'')
+    +appearance+action('Märkte und Region','markets')+'<form id="settings" class="section"><div class="formgrid">'
     +field('Wochenbudget (€)','budget',s.budget,'number','min="1" max="10000" step=".01" required')+field('Portionen','portions',s.portions,'number','min="1" max="24" step=".5" required')
     +field('Kochzeit (Min.)','effort',s.effort,'number','min="5" max="180" required')+field('Max. Märkte','maxStores',s.maxStores,'number','min="1" max="3" required')+'</div>'
     +select('Stammmarkt','store',e.stores,s.store)+field('Region oder PLZ','region',s.region,'text','maxlength="60"')
     +field('Unerwünschte Zutaten (Komma)','avoid',s.avoid,'text','maxlength="250"')+field('Urlaub bis einschließlich','vacation',s.vacation,'date')+button('Speichern')+'</form></div>');
+}
+let pushView;
+async function loadPushSettings(panel,message=''){
+  try {
+    const view=await readPushSettings();
+    if(!panel.isConnected||!dialog.open) return;
+    pushView=view;
+    if(view.unavailable){
+      panel.textContent=view.unavailable;
+      return;
+    }
+    const status=view.blocked?'Mitteilungen sind in den Systemeinstellungen für Wochenkorb gesperrt.'
+      :view.enabled?'Auf diesem Gerät aktiviert.':view.otherAccount
+      ?'Auf diesem Gerät ist noch ein anderes Konto für Push verbunden.'
+      :'Auf diesem Gerät ausgeschaltet.';
+    const controls=view.enabled?(view.blocked?'':action('Testmitteilung senden','push-test','','primary'))+action('Ausschalten','push-off')
+      :view.otherAccount?action('Gerät entkoppeln','push-off'):view.blocked?'':action('Einschalten','push-on','','primary');
+    panel.innerHTML='<p>'+status+'</p>'+(controls?'<div class="actions">'+controls+'</div>':'')
+      +'<p id="push-info" role="status">'+esc(message)+'</p>';
+  }catch(error){
+    if(panel.isConnected) panel.innerHTML='<p role="status">'+esc(error.message)+'</p>'+action('Erneut versuchen','push-settings');
+  }
+}
+function pushSettings(){
+  pushView=undefined;
+  modal('Mitteilungen','<div class="stack"><p>Bei neuen Artikeln auf der Familienliste erhältst du eine Mitteilung. Mehrere Einträge werden zusammengefasst.</p>'
+    +'<div id="push-controls" class="stack"><p role="status">Mitteilungen werden geprüft …</p></div>'
+    +action('Zurück','push-back','','linkbtn')+'</div>');
+  void loadPushSettings($('push-controls'));
+}
+async function changePush(task){
+  const panel=$('push-controls');
+  if(!panel||!pushView||panel.dataset.busy) return;
+  const view=pushView;
+  panel.dataset.busy='1';
+  const controls=[...panel.querySelectorAll('button')];
+  for(const control of controls) control.disabled=true;
+  try {
+    if(task==='push-test'){
+      await sendPushTest(view);
+      if(panel.isConnected) $('push-info').textContent='Testmitteilung gesendet.';
+      return;
+    }
+    if(task==='push-on') await enablePush(view);
+    if(task==='push-off') await disablePush(view.subscription,!view.otherAccount);
+    if(panel.isConnected) await loadPushSettings(panel);
+  }catch(error){
+    if(panel.isConnected) $('push-info').textContent=error.name==='NotAllowedError'
+      ?'Die Freigabe wurde abgelehnt. Du kannst sie in den Systemeinstellungen ändern.':error.message;
+  }finally{
+    delete panel.dataset.busy;
+    for(const control of controls) control.disabled=false;
+  }
 }
 function marketDialog() {
   const s=settings();
@@ -1633,7 +1694,10 @@ document.addEventListener('click',async event=>{
         +field('Name','name',db.displayName(),'text','required maxlength="60" autocomplete="name"')+button('Namen speichern')
         +'<p id="auth-status" role="status"></p></form>');
     }
-    if(task==='logout'){await db.logout();dialog.close();toast('Abgemeldet');}
+    if(task==='push-settings') pushSettings();
+    if(task==='push-back') account();
+    if(['push-on','push-off','push-test'].includes(task)) await changePush(task);
+    if(task==='logout'){await db.logout(disablePushOnLogout);dialog.close();toast('Abgemeldet');}
   } catch(error){toast(error.message);}
 });
 $('account').addEventListener('click',account);

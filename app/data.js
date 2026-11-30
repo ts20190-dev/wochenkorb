@@ -208,9 +208,10 @@ async function restore() {
   if(error) throw error;
   await switchTo(data?.household_id ?? '');
 }
-export async function logout() {
+export async function logout(beforeSignOut) {
   if(saving || queue.length) throw Error('Synchronisiere ausstehende Änderungen vor dem Abmelden.');
   const db=await client();
+  await beforeSignOut?.();
   const {error}=await db.auth.signOut({scope:'local'});
   if(error) throw error;
   session=null;
@@ -220,6 +221,25 @@ export async function logout() {
     storage.removeItem('wk:session');
   }
   await switchTo('');
+}
+export async function pushRequest(action,details={}){
+  const db=await client();
+  const {data:{session:active},error}=await db.auth.getSession();
+  if(error||!active) throw Error('Melde dich zuerst an.');
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),12000);
+  try {
+    const response=await fetch(new URL('functions/v1/web-push',config.url.replace(/\/?$/,'/')),{
+      method:'POST',headers:{apikey:config.key,Authorization:'Bearer '+active.access_token,'Content-Type':'application/json'},
+      body:JSON.stringify({action,...details}),signal:controller.signal
+    });
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||!data) throw Error(data?.error||'Push ist gerade nicht erreichbar.');
+    return data;
+  }catch(error){
+    if(error.name==='AbortError'||error instanceof TypeError) throw Error('Push ist gerade nicht erreichbar. Prüfe deine Internetverbindung.');
+    throw error;
+  }finally{clearTimeout(timeout);}
 }
 export async function join(name,code) {
   const db=await client();

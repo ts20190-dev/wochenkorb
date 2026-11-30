@@ -35,6 +35,29 @@ Einkauf und Vorrat verwenden dasselbe kompakte Kachelraster. Die Menge steht auf
 
 Der Betrieb ist für die kostenlosen Kontingente der Dienste ausgelegt. Quoten, Verfügbarkeit von E-Mail-Zustellung und Konditionen der Angebotsquelle hängen vom jeweiligen Anbieter ab.
 
+## Push-Mitteilungen
+
+Familienmitglieder können auf jedem Gerät unter **Familie → Mitteilungen** Push einschalten, testen und ausschalten. Auf iPhone und iPad ist dafür iOS beziehungsweise iPadOS 16.4 oder neuer nötig. Öffne Wochenkorb über das App-Symbol auf dem Home-Bildschirm.
+
+Wochenkorb bündelt neue manuell hinzugefügte Artikel der Familienliste und sendet sie über Supabase Cron und die Edge Function `web-push`. Mitteilungen enthalten keine Namen oder Artikeldetails. Ein Tipp führt zur Familienliste. Sonderlisten und automatisch aus dem Wochenplan erzeugte Artikel bleiben außerhalb dieses Versands.
+
+Für eine eigene Installation zuerst das Datenbankschema und anschließend die Migration `family_list_web_push` aus `supabase/migrations` anwenden. Die Edge Function `web-push` mit deaktivierter Gateway-JWT-Prüfung bereitstellen. Sie prüft Benutzeranfragen mit Supabase Auth und den Cron-Versand mit einem eigenen Schlüssel. Dann im SQL Editor die URL des eigenen Projekts einsetzen und Folgendes ausführen.
+
+```sql
+select vault.create_secret(
+  encode(extensions.gen_random_bytes(32),'hex'),
+  'wk_web_push_dispatch',
+  'Wochenkorb Push-Versand'
+)
+where not exists (select 1 from vault.secrets where name='wk_web_push_dispatch');
+
+insert into wk_push.settings(function_url)
+values ('https://deinprojekt.supabase.co/functions/v1/web-push')
+on conflict(singleton) do update set function_url=excluded.function_url;
+```
+
+Die Edge Function legt das VAPID-Schlüsselpaar beim ersten Aufruf im Supabase Vault an. `WK_PUSH_SUBJECT` lässt sich als Funktions-Umgebungsvariable auf die HTTPS-Adresse der eigenen App setzen.
+
 ## Chefkoch-Import veröffentlichen
 
 Die statische App ruft für den Import die Supabase Edge Function `import-chefkoch` auf. Sie liest die öffentlich sichtbaren strukturierten Rezeptdaten und liefert den Bildlink mitsamt Zutaten, Portionen und Zubereitung. Erst **Rezept speichern** legt eine Kopie in der privaten Rezeptsammlung an.
