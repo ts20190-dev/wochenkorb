@@ -23,6 +23,8 @@ Im Browser `http://localhost:8000` öffnen. `npm run build` erzeugt die statisch
 6. Nach wiederholten Käufen erscheinen auf **Heute** bei Bedarf kurze Rückfragen. Rezepte lassen sich mit Daumen hoch oder runter bewerten.
 7. Auf dem iPhone die veröffentlichte HTTPS-Adresse in Safari öffnen, **Teilen**, **Zum Home-Bildschirm** und **Hinzufügen** wählen. Die App einmal online mit der gewünschten Liste öffnen, bevor sie offline gebraucht wird.
 
+Einkauf und Vorrat verwenden dasselbe Kachelraster mit Bildern und Mengensteuerung. Im Vorrat führt ein Tipp auf die Kachel zu Menge, Abteilung und Haltbarkeit. Produkt- und Rezeptfotos kommen aus den Händler- und Rezeptdaten oder bei Barcodes aus Open Food Facts. Beispielbilder stehen auch offline zur Verfügung.
+
 ## Kostenlos veröffentlichen
 
 1. In Supabase ein Projekt erstellen. Im SQL Editor den Inhalt von [schema.sql](supabase/schema.sql) einmal ausführen. Unter **Authentication → URL Configuration** die spätere GitHub-Pages-Adresse mit vollständigem Unterpfad als Site URL und erlaubte Weiterleitungsadresse eintragen. E-Mail-Bestätigung und Zustellung für die Familie in Supabase prüfen. Bei Bedarf einen eigenen SMTP-Anbieter konfigurieren.

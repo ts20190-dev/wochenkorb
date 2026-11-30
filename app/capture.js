@@ -26,9 +26,17 @@ export async function barcodeFromImage(file) {
     return new BrowserMultiFormatReader().decodeFromCanvas(canvas).getText();
   } finally { bitmap.close(); }
 }
-export async function productName(code) {
-  const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(code)+'?fields=product_name_de,product_name');
-  if(!response.ok) return '';
+export function barcodeImageURL(source) {
+  try {
+    const url=new URL(source);
+    return url.protocol==='https:'&&url.hostname==='images.openfoodfacts.org'&&!url.port&&!url.username&&!url.password
+      &&url.pathname.startsWith('/images/products/')?url.href:'';
+  } catch { return ''; }
+}
+export async function barcodeProduct(code) {
+  const fields='product_name_de,product_name,image_front_small_url';
+  const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(code)+'?fields='+fields,{signal:AbortSignal.timeout(8000)});
+  if(!response.ok) return {};
   const {product}=await response.json();
-  return product?.product_name_de || product?.product_name || '';
+  return {name:product?.product_name_de||product?.product_name||'',barcodeImage:barcodeImageURL(product?.image_front_small_url)};
 }
