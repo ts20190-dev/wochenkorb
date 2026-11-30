@@ -23,7 +23,7 @@ Im Browser `http://localhost:8000` öffnen. `npm run build` erzeugt die statisch
 6. Nach wiederholten Käufen erscheinen auf **Heute** bei Bedarf kurze Rückfragen. Rezepte lassen sich mit Daumen hoch oder runter bewerten.
 7. Auf dem iPhone die veröffentlichte HTTPS-Adresse in Safari öffnen, **Teilen**, **Zum Home-Bildschirm** und **Hinzufügen** wählen. Die App einmal online mit der gewünschten Liste öffnen, bevor sie offline gebraucht wird.
 
-Einkauf und Vorrat verwenden dasselbe Kachelraster mit Bildern und Mengensteuerung. Im Vorrat führt ein Tipp auf die Kachel zu Menge, Abteilung und Haltbarkeit. Produkt- und Rezeptfotos kommen aus den Händler- und Rezeptdaten oder bei Barcodes aus Open Food Facts. Beispielbilder stehen auch offline zur Verfügung.
+Einkauf und Vorrat verwenden dasselbe kompakte Kachelraster. Die Menge steht auf der Kachel und lässt sich im Einkauf über den Stift und im Vorrat über die Kachel ändern. Weitere Funktionen wie Wochenbudget, angeheftete Artikel und Grundzutaten stehen im jeweiligen Drei-Punkte-Menü. Produkt- und Rezeptfotos kommen aus den Händler- und Rezeptdaten oder bei Barcodes aus Open Food Facts. Beispielbilder stehen auch offline zur Verfügung.
 
 ## Kostenlos veröffentlichen
 
