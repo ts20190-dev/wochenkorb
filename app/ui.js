@@ -810,14 +810,24 @@ function planDialog(){
     +button('Vorschläge für freie Tage')+'</form>');
 }
 
+const recipePhotoHosts=new Map([
+  ['img.chefkoch-cdn.de',{path:/^\/rezepte\//,resize:['/crop-960x540/','/crop-240x135/']}],
+  ['img.hellofresh.com',{path:/^\/(?:[^/]+\/)?hellofresh_s3\/image\//,resize:['w_960/','w_256/']}],
+  ['marleyspoon.com',{path:/^\/media\/recipes\/\d+\/main_photos\//,resize:['/large/','/small/']}]
+]);
 function recipePhoto(recipe,kind='detail'){
   try{
     const url=new URL(recipe.image);
-    if(url.protocol==='https:'&&url.hostname==='img.chefkoch-cdn.de'&&!url.port&&!url.username&&!url.password&&
-       url.pathname.startsWith('/rezepte/')) return '<img class="recipe-photo recipe-photo-'+kind+'" src="'+esc(url.href)
-      +'" alt="'+esc(kind==='detail'?recipe.name:'')+'" loading="lazy" decoding="async" referrerpolicy="no-referrer">';
-  }catch { /* Recipes without a picture are supported. */ }
-  return '';
+    const host=recipePhotoHosts.get(url.hostname);
+    if(url.protocol!=='https:'||url.port||url.username||url.password||!host?.path.test(url.pathname)) return '';
+    const thumbnail=kind==='thumbnail';
+    if(thumbnail) url.pathname=url.pathname.replace(...host.resize);
+    const photo='<img class="recipe-photo recipe-photo-'+kind+'" src="'+esc(url.href)
+      +'" alt="'+esc(thumbnail?'':recipe.name)+'" loading="'+(thumbnail?'lazy':'eager')+'" decoding="async" referrerpolicy="no-referrer">';
+    if(thumbnail||!/^https:\/\//i.test(recipe.imageSource??'')) return photo;
+    return '<div>'+photo+'<small><a href="'+esc(recipe.imageSource)
+      +'" target="_blank" rel="noopener noreferrer">Foto · Serviervorschlag</a></small></div>';
+  }catch { return ''; }
 }
 const recipeProviders={chefkoch:'Chefkoch',hellofresh:'HelloFresh',marleyspoon:'Marley Spoon'};
 const recipeSourceLabel=recipe=>recipeProviders[recipe.provider]??(recipe.own?'Eigenes Rezept':'Wochenkorb');

@@ -199,7 +199,12 @@ test('Die Rezeptsammlung enthält die 45 Gerichte mit Quellen und Zutaten für d
   assert.deepEqual(Object.fromEntries(['chefkoch','hellofresh','marleyspoon'].map(provider=>[
     provider, recipes.filter(recipe=>recipe.provider===provider).length
   ])),{chefkoch:30,hellofresh:14,marleyspoon:1});
+  assert.equal(new Set(recipes.map(recipe=>recipe.image)).size,45);
+  const imageHosts={chefkoch:'img.chefkoch-cdn.de',hellofresh:'img.hellofresh.com',marleyspoon:'marleyspoon.com'};
   for(const recipe of recipes){
+    const image=new URL(recipe.image);
+    assert.equal(image.protocol,'https:');
+    assert.equal(image.hostname,imageHosts[recipe.provider]);
     assert.match(recipe.source,/^https:\/\//);
     assert.ok(recipe.servings>0&&recipe.minutes>0&&recipe.instructions);
     assert.ok(recipe.ingredients.some(item=>item.quantity>0&&item.name));
