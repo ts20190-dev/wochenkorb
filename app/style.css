@@ -11,12 +11,18 @@
 @media(max-width:380px){.offer-row{gap:7px}}
 .market-branch{color:var(--muted);font-size:.88rem;margin:0 0 10px}.shopping-market{margin:-10px 0 5px}
 
-.flyer-covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;margin-block:16px}
+.offer-heading .pagehead{align-items:center;margin-bottom:12px}
+.offer-region{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.offer-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.offer-views{display:flex;flex:none;gap:2px;padding:2px;border-radius:12px;background:var(--soft)}
+.offer-views a{margin:0;min-height:44px;padding:0 12px;border-radius:10px}
+.offer-views a[aria-current]{background:var(--green);color:var(--on-green)}
+.offer-toolbar .list-picker{min-width:0;margin-left:auto}
+.flyer-covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;margin-block:10px 16px}
 .flyer-cover-card{display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;min-width:0;padding:9px 9px 12px}
 .flyer-cover{display:grid;place-items:center;width:100%;aspect-ratio:3 / 4;background:var(--soft);border-radius:7px;overflow:hidden}
 .flyer-cover img{display:block;width:100%;height:100%;object-fit:contain}
 .flyer-cover-card strong,.flyer-cover-card small{padding-inline:3px}
-.flyer-markets{margin-top:4px}
 .flyer-viewer{
   position:fixed;inset:0;z-index:5;height:100dvh;
   display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
@@ -104,6 +110,11 @@ body:has(.flyer-viewer) #toast{bottom:calc(65px + env(safe-area-inset-bottom))}
   .flyer-products{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
 }
 @media(max-width:680px){
+  .offer-region{padding-inline:8px}
+  .offer-region svg{width:17px;height:17px}
+  .offer-views a,.offer-toolbar .list-picker{font-size:.875rem;padding-inline:8px}
+  .offer-toolbar .list-picker{gap:4px}
+  .offer-toolbar .list-picker svg{width:15px;height:15px}
   .flyer-covers{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 }
 
