@@ -110,6 +110,8 @@ body:has(.flyer-viewer) #toast{bottom:calc(65px + env(safe-area-inset-bottom))}
   .flyer-products{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
 }
 @media(max-width:680px){
+  .offer-heading .pagehead{gap:8px}
+  .offer-heading h1{font-size:clamp(1.8rem,4vw,2.25rem)}
   .offer-region{padding-inline:8px}
   .offer-region svg{width:17px;height:17px}
   .offer-views a,.offer-toolbar .list-picker{font-size:.875rem;padding-inline:8px}
