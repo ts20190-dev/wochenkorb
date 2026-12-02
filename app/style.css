@@ -250,6 +250,15 @@ dialog.flyer-detail{
 .basic-option input,.receipt-keep input{min-height:0;width:20px;height:20px;flex:none;accent-color:var(--green)}
 #capture-status:empty{display:none}
 .suggestion-picker summary{padding:8px 0;font-weight:650;color:var(--green);cursor:pointer}
+#offer-recipe-filters .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#offer-recipe-filters input,#offer-recipe-filters select{width:100%;min-width:0}
+.recipe-deal-card{display:grid;gap:7px;overflow-wrap:anywhere}
+.recipe-deal-card .recipe-photo{flex:none}
+.recipe-deal-card>button{justify-self:start}
+.recipe-deal-card .matched-ingredients{font-size:.9rem}
+.recipe-deal-line{padding:7px 0;border-top:1px solid var(--line);font-size:.87rem}
+.recipe-deal-line small{display:block;font-size:.81rem}
+.recipe-deal-line>button{flex:none}
 #dialog-title{min-width:0;overflow-wrap:anywhere}
 @media(max-width:480px){
   .home-tasks .cardhead,.cardhead:has([data-action="basic-pantry"]){flex-wrap:wrap}

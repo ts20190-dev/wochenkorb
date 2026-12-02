@@ -280,10 +280,11 @@ function toast(message,undoAction='') {
 }
 const regionalOffers=()=>offers.filter(o=>(o.region==='bundesweit'||o.region===offerRegion())&&(!o.edition||!selectedAldiEdition()||o.edition===selectedAldiEdition()));
 const listedOffers=()=>regionalOffers().filter(o=>o.end>=e.today()&&o.start<=e.shift(e.today(),7));
+const regionalBranches=rows=>e.regionalBranchOffers(rows,settings().markets??{});
 function planningOffers(){
-  const edition=selectedAldiEdition(), markets=settings().markets;
-  return [...regionalOffers(),...brochureOffers].filter(o=>(!o.edition||o.edition===edition)
-    &&!o.condition&&!o.priceUnverified&&(!o.marketId||markets?.[o.store]?.id===o.marketId));
+  const edition=selectedAldiEdition(), day=e.today();
+  return regionalBranches([...regionalOffers(),...brochureOffers].filter(o=>o.end>=day
+    &&(!o.edition||o.edition===edition)&&!o.condition&&!o.priceUnverified));
 }
 function weekStart(day) {
   const weekday=new Date(day+'T12:00:00').getDay();
@@ -417,9 +418,9 @@ function planPage() {
     +'<span class="plan-range">'+range+'</span>'+iconButton('Nächste Woche','next','week',nextWeek(monday))
     +(monday!==weekStart(e.today())?action('Heute','week',e.today(),'linkbtn'):'')+'</div>'
     +'<div class="plan-tools">'+action('Woche planen','plan-dialog','','soft')
+    +action(icon('tag')+' Rezepte zu Angeboten','offer-recipes',monday,'soft')
     +(scheduled?action('Einkauf berechnen','optimize',monday,'soft'):'')
-    +actionMenu('Weitere Planungsaktionen',action(icon('camera')+' Kita-Speiseplan','daycare',monday)
-      +action(icon('tag')+' Rezepte zu Angeboten','offer-recipes'))+'</div>'
+    +actionMenu('Weitere Planungsaktionen',action(icon('camera')+' Kita-Speiseplan','daycare',monday))+'</div>'
     +'<div class="plan-days">'+days.map(day=>{
       const meal=byDay[day], recipe=plannedRecipe(catalog,meal?.recipe);
       const heading='<span class="plan-day-main"><span class="plan-date">'
@@ -1119,34 +1120,98 @@ function recipeLibrary(day=''){
     +'<div id="recipe-results" class="recipe-results">'+recipeSearchResults('',day)+'</div></div>');
 }
 
-function recipeSuggestionResults(fromPantry,requested){
+function pantryRecipeResults(requested){
   const day=e.today();
-  const offersToday=fromPantry?[]:e.activeOffers(planningOffers(),day);
-  const stocked=fromPantry?stock().filter(row=>row.quantity>0&&(!row.expiry||row.expiry>=day)):[];
+  const stocked=stock().filter(row=>row.quantity>0&&(!row.expiry||row.expiry>=day));
   const matches=Object.values(recipes()).map(recipe=>{
-    const available=fromPantry?recipe.ingredients.filter(item=>!item.unmeasured&&stocked.some(row=>
-      row.unit===item.unit&&e.samePantryIngredient(row.name,item.name))):e.recipeOfferMatches(recipe,offersToday);
+    const available=recipe.ingredients.filter(item=>!item.unmeasured&&stocked.some(row=>
+      row.unit===item.unit&&e.samePantryIngredient(row.name,item.name)));
     const wanted=e.matchingIngredients(recipe,requested);
     return {recipe,available,wanted};
-  }).filter(row=>(fromPantry&&requested.length||row.available.length)&&(!requested.length||row.wanted.length))
+  }).filter(row=>requested.length?row.wanted.length:row.available.length)
     .sort((a,b)=>b.wanted.length-a.wanted.length||b.available.length-a.available.length||a.recipe.minutes-b.recipe.minutes);
   return matches.length?matches.map(({recipe,available,wanted})=>
     '<div class="row line">'+recipePhoto(recipe,'thumbnail')+'<div class="grow"><strong>'+esc(recipe.name)+'</strong><small class="matched-ingredients">'
     +esc((wanted.length?wanted:available.map(item=>item.name)).join(', '))
     +'</small></div>'+action('Ansehen','recipe-open',JSON.stringify([recipe.id,'']),'soft')+'</div>').join('')
     :empty(requested.length?'Zu diesen Zutaten gibt es gerade keine passenden Vorschläge.'
-      :fromPantry?'Wähle Zutaten aus oder gib ein, was du verwenden möchtest.':'Zu den aktuellen Angeboten passt gerade kein Rezept.');
+      :'Wähle Zutaten aus oder gib ein, was du verwenden möchtest.');
 }
-function suggestRecipes(fromPantry,stockId=''){
+function suggestPantryRecipes(stockId=''){
   const day=e.today(), selected=db.get('pantry',stockId)?.name??'';
-  const names=fromPantry?[...new Set(stock().filter(row=>row.quantity>0&&(!row.expiry||row.expiry>=day)).map(row=>row.name))]
-    .sort((a,b)=>a.localeCompare(b,'de')):[];
-  modal(fromPantry?'Rezepte aus dem Vorrat':'Rezepte zu Angeboten','<div class="stack" id="recipe-suggestions" data-pantry="'+fromPantry+'">'
+  const names=[...new Set(stock().filter(row=>row.quantity>0&&(!row.expiry||row.expiry>=day)).map(row=>row.name))]
+    .sort((a,b)=>a.localeCompare(b,'de'));
+  modal('Rezepte aus dem Vorrat','<div class="stack" id="recipe-suggestions">'
     +field('Zutaten kombinieren','wanted','','search','maxlength="200" placeholder="z. B. Hähnchen, Paprika, Reis"')
     +(names.length?'<details class="suggestion-picker"'+(selected?' open':'')+'><summary>Aus dem Vorrat auswählen</summary>'
       +'<div class="recipe-pantry">'+names.map(name=>'<label><input type="checkbox" name="wanted-stock" value="'+esc(name)+'"'
         +(name===selected?' checked':'')+'>'+productVisual({name},'chip')+esc(name)+'</label>').join('')+'</div></details>':'')
-    +'<div id="suggestion-results" class="stack">'+recipeSuggestionResults(fromPantry,selected?[selected]:[])+'</div></div>');
+    +'<div id="suggestion-results" class="stack">'+pantryRecipeResults(selected?[selected]:[])+'</div></div>');
+}
+function offerSuggestionSources(day){
+  const flyers=availableBrochures().filter(book=>book.store==='Lidl'&&book.start<=day&&day<=book.end)
+    .flatMap(book=>book.pages.flatMap((page,index)=>(page.products??[]).map(product=>({
+      name:product.name,store:book.store,marketId:book.marketId,marketName:book.title,
+      start:product.availableFrom??book.start,end:book.end,priceUnverified:true,bookId:book.id,pageIndex:index,
+      flyerCrop:{...flyerProductCrop(product),source:page.image}
+    }))));
+  return regionalBranches(e.activeOffers([...planningOffers(),...flyers],day));
+}
+function offerRecipeResults(form){
+  const day=form.elements.day.value, chosenStore=form.elements.store.value;
+  const {portions,effort,avoid,store}=settings();
+  const requested=e.requestedIngredients(form.elements.wanted.value);
+  const offers=offerSuggestionSources(day).filter(offer=>!chosenStore||offer.store===chosenStore);
+  const matches=e.recipeOfferSuggestions(recipes(),{offers,day,portions,effort,avoid,ratings:ratings(),
+    pantry:stock(),basics:basicSupplies(),requested,preferredStore:store});
+  if(!matches.length){
+    if(!offersLoaded||!brochuresLoaded) return empty('Angebote werden geladen …');
+    return empty(requested.length?'Für diese Zutaten passen hier keine Angebote.':'Für diesen Tag und Markt gibt es gerade keine passenden Rezepte.')
+      +(!offerRegion()?action('Region wählen','markets','','soft'):'');
+  }
+  const card=({recipe,wanted,deals,missing,market,total})=>{
+    const marketName=market.marketName??(market.edition?'ALDI '+market.edition:market.store);
+    const dealLabel=deals.every(({offer})=>offer.bookId)?' Prospekttreffer':deals.length===1?' Angebot':' Angebote';
+    const details=deals.map(({items,offer,packs,total})=>{
+      const packPrice=Number.isFinite(offer.price)&&offer.size>0?euro(offer.price)+' / '+metric(offer.size,offer.unit):'';
+      const cost=packs===null
+        ?packPrice?packPrice+' · Menge prüfen':'Preis und Gültigkeit im Prospekt prüfen'
+        :packs===1?packPrice:packs+' × '+metric(offer.size,offer.unit)+' · '+euro(total);
+      return '<div class="row recipe-deal-line">'+productVisual(offer,'chip')+'<div class="grow"><strong>'+esc(items.map(item=>item.name).join(', '))+'</strong>'
+        +'<small>'+esc(offer.name)+'</small><small>'+cost+'</small></div>'
+        +(offer.bookId?action('S. '+(offer.pageIndex+1),'recipe-flyer',JSON.stringify([offer.bookId,offer.pageIndex]),'soft'):'')+'</div>';
+    }).join('');
+    return '<article class="card recipe-deal-card"><div class="recipe-result-heading">'+recipePhoto(recipe,'thumbnail')+'<div>'
+      +'<h3>'+esc(recipe.name)+'</h3><small>'+recipe.minutes+' Min. · '+portions+' Portionen</small></div></div>'
+      +'<div><strong>'+esc(marketName)+'</strong> <small>· '+deals.length+dealLabel+'</small>'
+      +'<p class="matched-ingredients">'+esc(deals.flatMap(deal=>deal.items.map(item=>item.name)).join(', '))+'</p>'
+      +(wanted.length?'<small>Passt zu '+esc(wanted.join(', '))+'</small>':'')+'</div>'
+      +'<details class="suggestion-picker"><summary>'
+      +(total===null?'Angebote ansehen':'Angebotspackungen · '+euro(total))+'</summary>'+details+'</details>'
+      +(missing.length?'<small>Weiterer Einkauf · '+esc(missing.map(item=>item.name).join(', '))+'</small>':'')
+      +action('Rezept ansehen','recipe-open',JSON.stringify([recipe.id,day]),'soft')+'</article>';
+  };
+  return matches.slice(0,4).map(card).join('')+(matches.length>4
+    ?'<details class="suggestion-picker"><summary>Weitere Rezepte ('+(matches.length-4)+')</summary><div class="stack">'
+      +matches.slice(4).map(card).join('')+'</div></details>':'');
+}
+function suggestOfferRecipes(start=''){
+  const today=e.today();
+  const dates=Array.from({length:8},(_,i)=>e.shift(today,i));
+  const day=dates.includes(start)?start:today;
+  const stores=[['','Alle Märkte'],...e.stores.map(store=>[store,store==='Aldi'?'ALDI':store==='Edeka'?'EDEKA':store])];
+  modal('Rezepte zu Angeboten','<form id="offer-recipe-filters" class="stack"><div class="formgrid">'
+    +'<label>Markt<select name="store">'+stores.map(([value,label])=>'<option value="'+esc(value)+'"'
+      +(route==='angebote'&&offerStore===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'
+    +'<label>Einkaufstag<select name="day">'+dates.map(value=>'<option value="'+value+'"'+(value===day?' selected':'')+'>'
+      +(value===today?'Heute':date(value,{weekday:'short',day:'numeric',month:'numeric'}))+'</option>').join('')+'</select></label></div>'
+    +field('Zutaten kombinieren','wanted','','search','maxlength="200" placeholder="z. B. Hähnchen, Paprika, Reis"')
+    +'</form><div id="offer-recipe-results" class="stack" aria-live="polite"></div>');
+  refreshOfferRecipeResults();
+}
+function refreshOfferRecipeResults(){
+  const filters=$('offer-recipe-filters');
+  if(dialog.open&&filters) $('offer-recipe-results').innerHTML=offerRecipeResults(filters);
 }
 function pantryChoices(recipe,selected=[]){
   const ingredients=new Map(recipe.ingredients.filter(item=>!item.unmeasured).map(item=>[e.normalize(item.name)+'|'+item.unit,item.name]));
@@ -1550,7 +1615,20 @@ document.addEventListener('click',async event=>{
     }
     if(task==='edit-list') edit('list',id);
     if(task==='edit-stock') edit('pantry',id);
-    if(task==='offer-recipes'||task==='pantry-recipes') suggestRecipes(task==='pantry-recipes',id);
+    if(task==='offer-recipes') suggestOfferRecipes(id);
+    if(task==='pantry-recipes') suggestPantryRecipes(id);
+    if(task==='recipe-flyer'){
+      const [bookId,pageIndex]=JSON.parse(id);
+      const book=availableBrochures().find(row=>row.id===bookId);
+      if(!book) return;
+      dialog.close();
+      brochureId=book.id;
+      brochureIndex=brochurePageIndex(pageIndex,book.pages.length);
+      flyerZoomed=false;
+      location.hash=offerPageHash();
+      render();
+      $('flyer-title')?.focus({preventScroll:true});
+    }
     if(task==='remove-meal'){
       const meal=db.get('plan',id);
       if(meal&&!meal.cooked){
@@ -1826,11 +1904,15 @@ dialog.addEventListener('invalid',event=>{
   if(details) details.open=true;
 },true);
 dialog.addEventListener('input',event=>{
+  if(event.target.form?.id==='offer-recipe-filters'){
+    refreshOfferRecipeResults();
+    return;
+  }
   const suggestions=event.target.closest('#recipe-suggestions');
   if(suggestions){
     const words=[...suggestions.querySelectorAll('[name="wanted-stock"]:checked')].map(input=>input.value);
     const requested=e.requestedIngredients([suggestions.querySelector('[name="wanted"]').value,...words].join(','));
-    $('suggestion-results').innerHTML=recipeSuggestionResults(suggestions.dataset.pantry==='true',requested);
+    $('suggestion-results').innerHTML=pantryRecipeResults(requested);
     return;
   }
   if(event.target.id==='recipe-search'){
@@ -1875,6 +1957,10 @@ dialog.addEventListener('change',async event=>{
 });
 dialog.addEventListener('close',()=>{flyerSelection=null;});
 dialog.addEventListener('submit',async event=>{
+  if(event.target.id==='offer-recipe-filters'){
+    event.preventDefault();
+    return;
+  }
   event.preventDefault();
   const form=event.target, data=Object.fromEntries(new FormData(form,event.submitter));
   const submitter=event.submitter;
@@ -2156,6 +2242,7 @@ async function loadBrochures(){
   indexOfferPhotos();
   brochuresLoaded=true;
   render();
+  refreshOfferRecipeResults();
   if(dialog.open) $('recipe-ingredients-costs')?.dispatchEvent(new Event('offers-updated'));
   const lookup=await fetch('./brochure-ocr.json',{cache:'no-store'}).then(response=>response.ok?response.json():null).catch(()=>null);
   brochureScans=[1,2,3,4].includes(lookup?.revision)&&lookup.pages?lookup.pages:{};
@@ -2171,11 +2258,12 @@ async function loadOffers(){
   indexOfferPhotos();
   offersLoaded=true;
   render();
+  refreshOfferRecipeResults();
   if(dialog.open) $('recipe-ingredients-costs')?.dispatchEvent(new Event('offers-updated'));
 }
 if(regionHint) void marketDirectory().then(directory=>{
   const match=searchMarkets(directory,regionHint).find(row=>row.chain==='Aldi'&&row.postcode===regionHint&&row.edition);
-  if(match){editionHint=match.edition;render();}
+  if(match){editionHint=match.edition;render();refreshOfferRecipeResults();}
 }).catch(()=>{});
 void loadOffers();
 window.addEventListener('online',loadOffers);

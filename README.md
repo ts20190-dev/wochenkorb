@@ -25,6 +25,8 @@ Im Browser `http://localhost:8000` öffnen. `npm run build` erzeugt die statisch
 
 Einkauf und Vorrat verwenden dasselbe kompakte Kachelraster. Die Menge steht auf der Kachel und lässt sich im Einkauf über den Stift und im Vorrat über die Kachel ändern. Weitere Funktionen wie Wochenbudget, angeheftete Artikel und Grundzutaten stehen im jeweiligen Drei-Punkte-Menü. Produkt- und Rezeptfotos kommen aus den Händler- und Rezeptdaten oder bei Barcodes aus Open Food Facts. Beispielbilder stehen auch offline zur Verfügung.
 
+Unter **Wochenplan → Rezepte zu Angeboten** lassen sich Einkaufstag und Markt auswählen und mehrere gewünschte Zutaten kombinieren. Die Vorschläge berücksichtigen den Familienvorrat und zeigen Angebote je Markt sowie weitere benötigte Zutaten. Bei Packungen mit bestätigtem Preis und passender Mengeneinheit steht dabei, was die benötigten Angebotspackungen kosten.
+
 ## Kostenlos veröffentlichen
 
 1. In Supabase ein Projekt erstellen. Im SQL Editor den Inhalt von [schema.sql](supabase/schema.sql) einmal ausführen. Unter **Authentication → URL Configuration** die spätere GitHub-Pages-Adresse mit vollständigem Unterpfad als Site URL und erlaubte Weiterleitungsadresse eintragen. E-Mail-Bestätigung und Zustellung für die Familie in Supabase prüfen. Bei Bedarf einen eigenen SMTP-Anbieter konfigurieren.

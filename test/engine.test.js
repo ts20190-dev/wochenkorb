@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeOffers, adjustListQuantity, comparePrice, consumption, daycareLines, forShoppingGroup, lastPaidPrice, matchingIngredients, needsForPlan, optimize, pantryBasics, planWeek, previousRecipeBook, receiptLines, recipeBook, recipeCosts, requestedIngredients, shift, withRecentPrices} from '../app/engine.js';
+import {activeOffers, adjustListQuantity, comparePrice, consumption, daycareLines, forShoppingGroup, lastPaidPrice, matchingIngredients, needsForPlan, optimize, pantryBasics, planWeek, previousRecipeBook, receiptLines, recipeBook, recipeCosts, recipeOfferSuggestions, regionalBranchOffers, requestedIngredients, shift, withRecentPrices} from '../app/engine.js';
 import {normalizeOffer} from '../scripts/import-offers.mjs';
 
 const start='2026-02-02';
@@ -213,6 +213,44 @@ test('Rezeptkosten finden passende Marktangebote und halten Richtpreise und Eink
   assert.equal(shopping.lines[0].store,'Aldi');
   const withoutEstimate=optimize(needs,[offer],20,2,'Aldi',start);
   assert.deepEqual(withoutEstimate.lines.map(line=>[line.quantity,line.price]),[[500,3.98],[750,null]]);
+});
+
+test('Angebotsrezepte verwenden fehlende Zutaten, gültige Filialangebote und ganze Packungen',()=>{
+  const catalog={pan:{id:'pan',name:'Gemüsepfanne mit Reis',minutes:25,servings:2,ingredients:[
+    {name:'Karotten',quantity:600,unit:'g'},
+    {name:'rote Paprika',quantity:250,unit:'g'},
+    {name:'grüne Paprika',quantity:250,unit:'g'},
+    {name:'Reis',quantity:150,unit:'g'},
+    {name:'Öl',quantity:50,unit:'ml'}
+  ]}};
+  const vegetables=[
+    {...dates,store:'Edeka',marketId:'one',name:'Bio Naturland Karotten 1 kg',size:1000,unit:'g',price:1.11},
+    {...dates,store:'Edeka',marketId:'one',name:'Spitzpaprika rot 500 g',size:500,unit:'g',price:1.99},
+    {...dates,store:'Edeka',marketId:'one',name:'Paprika grün',size:500,unit:'g',price:1.49,start:shift(start,1)},
+    {...dates,store:'Edeka',marketId:'two',name:'Paprika grün',size:500,unit:'g',price:1.49}
+  ];
+  assert.deepEqual(regionalBranchOffers(vegetables,{Edeka:{id:'two'}}),[vegetables[3]]);
+  const settings={day:start,portions:4,basics:pantryBasics(),pantry:[{name:'Reis',quantity:300,unit:'g'}],
+    offers:regionalBranchOffers(vegetables),requested:['Paprika','Reis']};
+  const [result]=recipeOfferSuggestions(catalog,settings);
+  assert.deepEqual(result.wanted,['Paprika','Reis']);
+  assert.deepEqual(result.missing.map(item=>item.name),['grüne Paprika']);
+  assert.deepEqual(result.deals.map(({packs,total})=>[packs,total]),[[2,2.22],[1,1.99]]);
+  assert.equal(result.total,4.21);
+  const [tomorrow]=recipeOfferSuggestions(catalog,{...settings,day:shift(start,1)});
+  assert.equal(tomorrow.deals.length,3);
+  assert.deepEqual(recipeOfferSuggestions(catalog,{...settings,avoid:'Paprika'}),[]);
+});
+
+test('Prospektprodukte ohne Packungsangabe zählen als Treffer ohne erfundenen Preis',()=>{
+  const catalog={meal:{id:'meal',name:'Nudeln mit Tomaten',minutes:15,ingredients:[
+    {name:'Tomaten',quantity:3,unit:'Stk'},{name:'Nudeln',quantity:250,unit:'g'}
+  ]}};
+  const offers=[{...dates,store:'Lidl',name:'Dattelcherrytomaten',priceUnverified:true},
+    {...dates,store:'Lidl',name:'Nudeln',priceUnverified:true}];
+  const [result]=recipeOfferSuggestions(catalog,{day:start,offers});
+  assert.deepEqual(result.deals.map(({packs,total})=>[packs,total]),[[null,null],[null,null]]);
+  assert.equal(result.total,null);
 });
 
 

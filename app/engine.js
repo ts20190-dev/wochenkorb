@@ -217,28 +217,42 @@ const ingredientVariants = {
   tomaten: /^(?:mini ?)?(?:(?:cherry|cocktail|roma|rispen|dattel|fleisch|pflaumen|honig) ?)*tomaten$/,
   karotten: /^(?:bund ?|speise ?)?(?:karotten|möhren|mohren)$/,
   kartoffeln: /^(?:(?:speise|früh|fruh) ?)?kartoffeln(?: festkochend| mehligkochend| vorwiegend festkochend)?$/,
-  paprika: /^(?:spitz ?paprika|paprika)(?: rot| gelb| grün| mix)?$/,
+  paprika: /^(?:(?:rote|gelbe|grüne) )?(?:spitz ?paprika|paprika)(?: rot| gelb| grün| mix)?$/,
+  'rote paprika': /^(?:rote (?:spitz ?)?paprika|(?:spitz ?)?paprika rot)$/,
+  'gelbe paprika': /^(?:gelbe (?:spitz ?)?paprika|(?:spitz ?)?paprika gelb)$/,
+  'grüne paprika': /^(?:grüne (?:spitz ?)?paprika|(?:spitz ?)?paprika grün)$/,
+  champignons: /^(?:(?:braune|weisse) )?champignons(?: braun| weiss)?$/,
+  gurke: /^(?:salatgurken?|gurken?|mini ?gurken)$/,
+  hokkaidokürbis: /^(?:fränkischer )?hokkaido ?kürbis$/,
+  zwiebeln: /^(?:speise ?)?zwiebeln?$/,
+  frischkäse: /^(?:doppelrahm )?frischkäse(?: natur)?$/,
   reis: /^(?:jasmin|basmati|langkorn|natur|parboiled|vollkorn) ?reis$/,
   nudeln: /^(?:hartweizen )?(?:pasta|spaghetti|penne|fusilli|rigatoni|makkaroni)$/,
-  milch: /^(?:haltbare milch|vollmilch|frischmilch|frische milch|h milch)$/,
+  milch: /^(?:haltbare milch|vollmilch|frischmilch|h milch)(?: \d+(?: \d+)?(?: prozent)? (?:fett|haltbare fettarme milch))?$/,
   rinderhackfleisch: /^(?:rinderhack|rinder hackfleisch|hackfleisch vom rind)$/,
+  'gemischtes hackfleisch': /^(?:hackfleisch gemischt|hackfleisch halb halb|hackfleisch vom rind und schwein)$/,
   naturjoghurt: /^(?:bio )?joghurt natur$|^(?:bio )?naturjoghurt(?: mild)?$/,
-  lachs: /^(?:frisches? )?lachsfilet(?: natur)?$/
+  lachs: /^(?:schottische[sr]? )?lachsfilets?(?: natur| mit haut| ohne haut)?$/,
+  hähnchenbrustfilet: /^(?:hähnchen ?brust(?: ?filets?)?|hähnchenbrust innenfilets?)$/
 };
 const ingredientNames = new Map([
   ['tomate','tomaten'],['karotte','karotten'],['möhre','karotten'],['möhren','karotten'],
   ['kartoffel','kartoffeln'],['zwiebel','zwiebeln'],['ei','eier'],['salatgurke','gurke'],
-  ['rinder hackfleisch','rinderhackfleisch'],['rinderhack','rinderhackfleisch']
+  ['rinder hackfleisch','rinderhackfleisch'],['rinderhack','rinderhackfleisch'],
+  ['lachsfilet','lachs'],['lachsfilets','lachs'],['hähnchenbrust','hähnchenbrustfilet'],
+  ['hokkaido kürbis','hokkaidokürbis'],['rote spitzpaprika','rote paprika'],['gelbe spitzpaprika','gelbe paprika'],
+  ['grüne spitzpaprika','grüne paprika'],['braune champignons','champignons']
 ]);
 function ingredientKey(name){
-  const key=normalize(name).replace(/^(?:edeka herzstücke |looye |weihenstephan )/,'')
-    .replace(/^(?:(?:bio|frisch(?:e|er|es|en)?) )+/,'').replace(/ \d+(?: \d+)? (?:g|kg|ml|l|stk)$/,'');
+  const key=normalize(name).replace(/^(?:(?:edeka herzstücke|edeka regional|gut günstig|looye|weihenstephan|bio naturland|bio|frisch(?:e|er|es|en)?) )+/,'')
+    .replace(/ \d+(?: \d+)? (?:g|kg|ml|l|stk)$/,'');
   return ingredientNames.get(key)??key;
 }
-export function sameIngredient(name, candidate) {
-  const key=ingredientKey(name);
-  const label=ingredientKey(candidate);
+function sameIngredientKey(key,label){
   return Boolean(key)&&(key===label||Boolean(ingredientVariants[key]?.test(label)));
+}
+export function sameIngredient(name, candidate) {
+  return sameIngredientKey(ingredientKey(name),ingredientKey(candidate));
 }
 function matchesIngredientOffer(item,offer){
   return !item.unmeasured&&!item.measure&&offer.unit===item.unit&&Number.isFinite(offer.size)&&offer.size>0&&
@@ -246,6 +260,61 @@ function matchesIngredientOffer(item,offer){
 }
 export function recipeOfferMatches(recipe, offers) {
   return recipe.ingredients.filter(item=>offers.some(offer=>matchesIngredientOffer(item,offer)));
+}
+
+export function regionalBranchOffers(offers, selectedMarkets={}){
+  const preferred=new Map();
+  for(const offer of offers){
+    if(offer.marketId&&!preferred.has(offer.store)) preferred.set(offer.store,selectedMarkets[offer.store]?.id??offer.marketId);
+  }
+  return offers.filter(offer=>!offer.marketId||preferred.get(offer.store)===offer.marketId);
+}
+
+function recipeDeal(items,offer){
+  const priced=!offer.priceUnverified&&!offer.condition&&items.every(item=>matchesIngredientOffer(item,offer));
+  const packs=priced?Math.ceil(items.reduce((sum,item)=>sum+item.quantity,0)/offer.size):null;
+  return {items,offer,packs,total:packs===null?null:roundPrice(packs*offer.price)};
+}
+
+export function recipeOfferSuggestions(catalog, {offers, day=today(), portions=4, pantry=[], basics=[],
+  requested=[], avoid='', ratings={}, effort=Infinity, preferredStore}){
+  const byMarket=new Map();
+  for(const offer of activeOffers(offers,day)){
+    const key=offer.marketId||offer.store+'|'+(offer.edition??'');
+    if(!byMarket.has(key)) byMarket.set(key,[]);
+    byMarket.get(key).push({offer,nameKey:ingredientKey(offer.name)});
+  }
+  const avoided=avoid.split(',').map(normalize).filter(Boolean);
+  const matches=[];
+  for(const recipe of Object.values(catalog)){
+    const names=[recipe.name,...recipe.ingredients.map(item=>item.name)].map(normalize);
+    if(avoided.some(word=>names.some(name=>name.includes(word)))) continue;
+    const wanted=matchingIngredients(recipe,requested);
+    if(requested.length&&!wanted.length) continue;
+    const needed=needsForPlan([{day,recipe:recipe.id,portions}],pantry,catalog,basics);
+    const options=[];
+    for(const market of byMarket.values()){
+      const byOffer=new Map(), missing=[];
+      for(const item of needed){
+        const key=ingredientKey(item.name);
+        const best=market.filter(row=>!item.measure&&sameIngredientKey(key,row.nameKey))
+          .map(({offer})=>recipeDeal([item],offer)).sort((a,b)=>(a.total??Infinity)-(b.total??Infinity))[0]?.offer;
+        if(best) byOffer.set(best,[...(byOffer.get(best)??[]),item]);
+        else missing.push(item);
+      }
+      if(!byOffer.size) continue;
+      const deals=[...byOffer].map(([offer,items])=>recipeDeal(items,offer));
+      const priced=deals.filter(deal=>deal.packs!==null);
+      const marketOffer=market[0].offer;
+      const score=deals.length*2+priced.length+3*deals.length/needed.length
+        +(ratings[recipe.id]??0)*1.5-Math.max(0,recipe.minutes-effort)/12
+        +Number(marketOffer.store===preferredStore)*.25;
+      options.push({recipe,wanted,deals,missing,market:marketOffer,score,
+        total:priced.length===deals.length?roundPrice(priced.reduce((sum,deal)=>sum+deal.total,0)):null});
+    }
+    if(options.length) matches.push(options.sort((a,b)=>b.score-a.score)[0]);
+  }
+  return matches.sort((a,b)=>b.wanted.length-a.wanted.length||b.score-a.score||a.recipe.minutes-b.recipe.minutes);
 }
 export function optimize(needs, offers, budget, maxStores, regularStore = 'Lidl', now = today()) {
   const available = activeOffers(offers, now);
