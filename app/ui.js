@@ -1321,11 +1321,12 @@ function capture(type,start) {
     +(type==='barcode'?button('Produkt suchen'):button(type==='receipt'?'Artikel prüfen':'Speiseplan übernehmen'))+'</form></div>');
 }
 function receiptReview(data,group) {
-  const rows=e.receiptLines(data.text);
+  const {rows,total,sum,balanced}=e.parseReceipt(data.text);
   if(!rows.length) throw Error('Keine Preiszeilen gefunden. Ergänze pro Zeile einen Artikel mit Preis.');
   modal('Kassenzettel prüfen','<form id="receipt-review" data-day="'+esc(data.day)+'" data-store="'+esc(data.store)+'"'+shoppingTarget(group)+'>'
     +'<p>'+esc(data.store)+' · '+date(data.day)+(group?' · '+esc(groupName(group)):'')+'</p>'
-    +rows.slice(0,150).map((row,i)=>'<div class="card stack"><div class="row spread">'+productVisual({...row,store:data.store},'medium')
+    +'<p role="status">'+rows.length+' erkannte Positionen · '+euro(sum)+(total===null?'':balanced?' · Bonsumme stimmt überein':' · Bonsumme '+euro(total)+' – bitte prüfen')+'</p>'
+    +rows.map((row,i)=>'<div class="card stack"><div class="row spread">'+productVisual({...row,store:data.store},'medium')
     +'<label class="receipt-keep"><input type="checkbox" name="keep'+i+'" checked> Übernehmen</label></div>'
     +field('Artikel','name'+i,row.name,'text','maxlength="100"')+'<div class="formgrid">'+field('Preis (€)','price'+i,row.price,'number','min="0" step=".01" required')
     +field('Menge','quantity'+i,1,'number',numeric)+select('Einheit','unit'+i,units,'Stk')+(group?'':field('Haltbar bis','expiry'+i,'','date'))+'</div></div>').join('')
@@ -1962,9 +1963,23 @@ dialog.addEventListener('change',async event=>{
   const input=event.target;
   if(input.id!=='capture-file'||!input.files?.[0]) return;
   const target=$('capture-text'),status=$('capture-status'),type=input.dataset.type;
+  const file=input.files[0];
   status.textContent='Foto wird ausgewertet …';
   try {
-    const result = type==='barcode' ? await barcodeFromImage(input.files[0]) : await recognize(input.files[0],n=>status.textContent='Texterkennung · '+n+' %');
+    const result = type==='barcode' ? await barcodeFromImage(input.files[0]) : await recognize(input.files[0],n=>status.textContent='Texterkennung · '+n+' %',type==='receipt');
+    if(!input.isConnected||input.files[0]!==file) return;
+    if(type==='receipt'){
+      const form=$('capture-form');
+      const store=result.match(/\b(edeka|e[ -]?center|aldi|lidl)\b/i)?.[1].toLowerCase();
+      if(store) form.elements.store.value=store==='aldi'?'Aldi':store==='lidl'?'Lidl':'Edeka';
+      const stamp=result.match(/\b(\d{2})\.(\d{2})\.(\d{4}|\d{2})\b/);
+      if(stamp){
+        const year=stamp[3].length===2?(Number(stamp[3])<=new Date().getFullYear()%100?'20':'19')+stamp[3]:stamp[3];
+        const day=year+'-'+stamp[2]+'-'+stamp[1];
+        const date=new Date(day+'T12:00:00');
+        if(!isNaN(date)&&e.today(date)===day&&day<=e.today()) form.elements.day.value=day;
+      }
+    }
     target.value = type==='daycare' ? e.daycareLines(result).join('\n') : result;
     status.textContent='Bitte prüfe das Ergebnis.';
   } catch {status.textContent='Das Foto konnte nicht gelesen werden. Du kannst den Inhalt eintippen.';}

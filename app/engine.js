@@ -378,12 +378,28 @@ export function consumption(purchases, pantry, day = today()) {
     return [{name:latest.name,unit:latest.unit, probability, estimated, interval:scale, stock:verifiedStock.reduce((n,p)=>n+p.quantity,0), purchases:dates.length}];
   }).sort((a,b)=>b.probability-a.probability);
 }
+export function parseReceipt(text) {
+  const rows=[];
+  let total=null;
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.trim();
+    const match=line.match(/^(.+?)\s+([0-9Oo]{1,5})\s*[,.]\s*([0-9Oo]{2})\s*(?:EUR|€)?\s*[A-D*]?\s*$/i);
+    if(/^\s*(?:bar(?:zahlung)?|r[üu]ckgeld|rueckgeld|wechselgeld|gegeben|kartenzahlung|enthaltene\s+mehrwertsteuer|mwst|netto)\b/i.test(line)) break;
+    if(!match) continue;
+    const name=match[1].trim();
+    const price=Number((match[2]+'.'+match[3]).replace(/o/gi,'0'));
+    if(/^(?:summe|gesamt(?:betrag|summe)?|endsumme|total)\b/i.test(name)){
+      total=price;
+      continue;
+    }
+    if(!/\p{L}/u.test(name)||/steuer|rabatt|zwischensumme|mwst|\d\s*%/i.test(name)) continue;
+    rows.push({name,price});
+  }
+  const cents=rows.reduce((sum,row)=>sum+Math.round(row.price*100),0);
+  return {rows,total,sum:cents/100,balanced:total!==null&&Math.round(total*100)===cents};
+}
 export function receiptLines(text) {
-  return text.split(/\r?\n/).flatMap(line => {
-    const match = line.trim().match(/^(.+?)\s+(\d{1,4}[,.]\d{2})\s*(?:€|[A-D])?$/i);
-    if (!match || /summe|gegeben|rückgeld|steuer|rabatt|gesamt|mwst/i.test(match[1])) return [];
-    return [{name:match[1].trim(),price:Number(match[2].replace(',','.'))}];
-  });
+  return parseReceipt(text).rows;
 }
 export function daycareLines(text) {
   const weekdays=['montag','dienstag','mittwoch','donnerstag','freitag'];

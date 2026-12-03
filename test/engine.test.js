@@ -299,3 +299,8 @@ test('Die Rezeptsammlung enthält die 45 Gerichte mit Quellen und Zutaten für d
     .find(item=>item.name==='Fettuccine');
   assert.equal(fettuccine.quantity,540);
 });
+
+test('Bon behält doppelte Artikel und überspringt Barzahlung und Steuerblock',()=>{
+  const text='Birnen 1, 49 A\nBirnen 1,49 A\nSUMME EUR 2,98 *\nBAR 10,00\nRÜCKGELD 7,02\nNETTO 2,79';
+  assert.deepEqual(receiptLines(text),[{name:'Birnen',price:1.49},{name:'Birnen',price:1.49}]);
+});
