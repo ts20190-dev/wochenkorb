@@ -81,3 +81,7 @@ Client-Secrets gehören ausschließlich in Supabase. Wer ein vorhandenes Familie
 - [Anforderungen](docs/anforderungen.md)
 - [Architektur, Datenmodell, Angebotsformat und Datenschutz](docs/architektur.md)
 - [Entwicklungsphasen und Prüfanleitung](docs/phasen.md)
+
+Im Einkaufsmodus lässt sich der aktuelle Markt auswählen. Familienmitglieder sehen auf **Heute** und **Einkauf**, wer einkauft, und können Artikel auf die zugehörige Liste setzen. **Einkauf abschließen** öffnet den Bonabgleich. Gleiche Bonpositionen mit gleichem Einzelpreis erscheinen gemeinsam. Prüfe Listenzuordnung, Gesamtpreis, Menge und Einheit vor dem Speichern.
+
+Über **Was koche ich damit?** auf einer Prospekt-Artikelkarte findest du Gerichte zum Produkt. **Bei Chefkoch entdecken** zeigt eine Auswahl externer Rezeptideen. **Importieren** lädt das Rezept zur Prüfung. Erst **Rezept speichern** fügt es der Sammlung hinzu. Im Wochenplan öffnet **Tauschen** Alternativen nach Kochzeit, bekannten Zutatenkosten oder Vorrat.
