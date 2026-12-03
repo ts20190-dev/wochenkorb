@@ -309,18 +309,20 @@ function quick() {
 }
 function home() {
   const day=e.today(), open=items().filter(i=>!i.done), meal=meals().find(m=>m.day===day);
-  const upcoming=meals().find(m=>m.day>day);
-  const expiring=vacation()?[]:stock().filter(p=>p.expiry&&p.expiry<=e.shift(day,2)).sort((a,b)=>a.expiry.localeCompare(b.expiry));
+  const idea=!meal&&!vacation()&&stock().length?pantryIdeas()[0]:null;
+  const expiring=vacation()?[]:stock().filter(p=>p.quantity>0&&p.expiry&&p.expiry<=e.shift(day,2)).sort((a,b)=>a.expiry.localeCompare(b.expiry));
   const prompt=restock().find(p=>!open.some(i=>e.normalize(p.name)===e.normalize(i.name)));
   const mealRecipe=plannedRecipe(recipes(),meal?.recipe);
   const mealSubtitle=mealRecipe&&(meal.cooked?'Gekocht':meal.leftover?'Reste vom Vortag':mealRecipe.minutes+' Min. · '+meal.portions+' Portionen');
   const dinner=mealRecipe?'<div class="home-dinner"><div class="meal-heading">'+recipePhoto(mealRecipe,'thumbnail')+'<div><h3>'+esc(mealRecipe.name)+'</h3><small>'+mealSubtitle+'</small></div></div>'
     +action('Rezept ansehen','recipe',meal.id,'soft')+'</div>'
-    :upcoming?'<p class="muted">Nächstes geplantes Essen am '+date(upcoming.day)+'.</p><a class="linkbtn" href="#plan">Wochenplan öffnen</a>'
+    :idea?'<div class="home-dinner"><div class="meal-heading">'+recipePhoto(idea.recipe,'thumbnail')+'<div><h3>'+esc(idea.recipe.name)+'</h3><small>'
+      +idea.recipe.minutes+' Min. · '+(idea.urgent.length?'Bald fällig · '+esc(idea.urgent.join(', ')):'Aus deinem Vorrat · '+esc(idea.available.join(', ')))+'</small></div></div>'
+      +action('Für heute ansehen','recipe-open',JSON.stringify([idea.recipe.id,day]),'soft')+'</div>'
     :action('Woche planen','plan-dialog','','soft');
   return head('Heute','','',day)+'<div class="grid home-tasks">'
-    +section('Familienliste',quick()+(open.length?open.slice(0,3).map(i=>listLine(i,true)).join(''):''),'basket',action(open.length?'Liste öffnen ('+open.length+')':'Liste öffnen','family-list','','linkbtn'))
-    +(!vacation()||mealRecipe?section(mealRecipe?'Heute Abend':'Wochenplan',dinner,'calendar'):'')
+    +section('Familienliste',quick()+(open.length?open.slice(0,3).map(i=>listLine(i,true)).join(''):''),'basket',action(open.length?'Einkaufen ('+open.length+')':'Liste öffnen',open.length?'family-shop':'family-list','','linkbtn'))
+    +(!vacation()||mealRecipe?section(mealRecipe?'Heute Abend':idea?'Heute aus dem Vorrat':'Wochenplan',dinner,'calendar'):'')
     +(vacation()?'<p class="vacation-note muted">Urlaubsmodus bis '+date(settings().vacation,{day:'numeric',month:'short'})+'</p>':'')
     +(expiring.length?section('Haltbarkeit prüfen',expiring.slice(0,3).map(p=>'<div class="line row">'+productVisual(p)+'<strong class="grow">'+esc(p.name)+'</strong><small>'+date(p.expiry,{day:'numeric',month:'short'})+'</small></div>').join(''),'box','<a class="linkbtn" href="#vorrat">Vorrat öffnen</a>'):'')
     +(prompt?section('Noch da?', '<div class="row">'+productVisual(prompt)+'<p class="grow">'+esc(prompt.name)+' ist wahrscheinlich bald aufgebraucht.</p></div><div class="actions section">'+action('Auf die Liste','restock-add',prompt.name,'primary')+action('Noch genug','restock-answer',prompt.name)+action('Menge einschätzen','restock-scale',prompt.name)+'</div>','box'):'')+'</div>';
@@ -606,7 +608,7 @@ function brochureShelf(available){
       +'</span><strong>'+esc(book.title)+'</strong>'+(bookDates(book)?'<small>'+bookDates(book)+'</small>':''),'book-open',book.id,'flyer-cover-card');
   }).join('');
   return offerHeader()+filters
-    +(available.length?'<div class="flyer-covers">'+books+'</div>':empty(brochuresLoaded?'Für diese Region sind gerade keine Prospekte verfügbar.':'Prospekte werden geladen …'));
+    +(available.length?'<div class="flyer-covers">'+books+'</div>':empty(brochuresLoaded?'Für diese Region sind gerade keine Prospekte verfügbar.':'Prospekte werden geladen …'))+action('Rezepte zu Angeboten','offer-recipes','','soft');
 }
 
 function pageProducts(book,page) {
@@ -1063,14 +1065,21 @@ function adjustEditQuantity(form,direction){
   field.value=changed.quantity;
   if(price&&Number.isFinite(changed.price)) price.value=form.dataset.autoPrice=changed.price;
 }
+function suggestedPlanIngredients(start){
+  const firstDay=start>e.today()?start:e.today();
+  const lastDay=e.shift(start,6);
+  const due=stock().filter(row=>row.quantity>0&&row.expiry>=firstDay&&row.expiry<=lastDay)
+    .sort((a,b)=>a.expiry.localeCompare(b.expiry));
+  return [...new Set(due.map(row=>row.name))].slice(0,3).join(', ');
+}
 function planDialog(){
   const current=weekStart(e.today());
   const selected=route==='plan'?weekStart(viewWeek):current;
   const start=selected<current?current:selected;
-  modal('Woche planen','<form id="plan-form"><p>Wochenkorb schlägt Gerichte aus der Rezeptsammlung vor. Deine Auswahl bleibt im Plan. Kita-Essen, Vorräte und Bewertungen fließen in den Vorschlag ein.</p>'
+  modal('Woche planen','<form id="plan-form"><p>Für freie Abende schlägt Wochenkorb passende Gerichte vor. Bald fällige Zutaten sind schon eingetragen.</p>'
     +field('Montag der Woche','start',start,'date','min="'+current+'" required')
     +field('Portionen pro Abend','portions',settings().portions,'number','min="1" max="24" step=".5" required')
-    +field('Zutaten verwerten (optional)','preferred','','text','maxlength="200" placeholder="z. B. Hähnchen, Paprika, Reis"')
+    +field('Zutaten verwerten (optional)','preferred',suggestedPlanIngredients(start),'text','maxlength="200" placeholder="z. B. Hähnchen, Paprika, Reis"')
     +button('Vorschläge für freie Tage')+'</form>');
 }
 
@@ -1120,22 +1129,20 @@ function recipeLibrary(day=''){
     +'<div id="recipe-results" class="recipe-results">'+recipeSearchResults('',day)+'</div></div>');
 }
 
+function pantryIdeas(requested=[]){
+  const {portions,avoid}=settings();
+  return e.pantrySuggestions(recipes(),{pantry:stock(),basics:basicSupplies(),portions,avoid,ratings:ratings(),requested});
+}
 function pantryRecipeResults(requested){
-  const day=e.today();
-  const stocked=stock().filter(row=>row.quantity>0&&(!row.expiry||row.expiry>=day));
-  const matches=Object.values(recipes()).map(recipe=>{
-    const available=recipe.ingredients.filter(item=>!item.unmeasured&&stocked.some(row=>
-      row.unit===item.unit&&e.samePantryIngredient(row.name,item.name)));
-    const wanted=e.matchingIngredients(recipe,requested);
-    return {recipe,available,wanted};
-  }).filter(row=>requested.length?row.wanted.length:row.available.length)
-    .sort((a,b)=>b.wanted.length-a.wanted.length||b.available.length-a.available.length||a.recipe.minutes-b.recipe.minutes);
-  return matches.length?matches.map(({recipe,available,wanted})=>
-    '<div class="row line">'+recipePhoto(recipe,'thumbnail')+'<div class="grow"><strong>'+esc(recipe.name)+'</strong><small class="matched-ingredients">'
-    +esc((wanted.length?wanted:available.map(item=>item.name)).join(', '))
-    +'</small></div>'+action('Ansehen','recipe-open',JSON.stringify([recipe.id,'']),'soft')+'</div>').join('')
-    :empty(requested.length?'Zu diesen Zutaten gibt es gerade keine passenden Vorschläge.'
-      :'Wähle Zutaten aus oder gib ein, was du verwenden möchtest.');
+  const matches=pantryIdeas(requested);
+  if(!matches.length) return empty(requested.length?'Für diese Zutaten fehlt ein passendes Rezept.':'Trage Vorräte ein oder suche nach Zutaten.');
+  const card=({recipe,urgent,available,wanted,missing})=>'<div class="row line">'+recipePhoto(recipe,'thumbnail')
+    +'<div class="grow"><strong>'+esc(recipe.name)+'</strong><small>'+recipe.minutes+' Min.</small>'
+    +'<small class="matched-ingredients">'+esc((wanted.length?wanted:available).join(', '))+'</small>'
+    +(urgent.length?'<small>Zuerst verbrauchen · '+esc(urgent.join(', '))+'</small>':'')
+    +'<small>'+(missing.length?'Noch einkaufen · '+esc(missing.map(item=>item.name).join(', ')):'Alle erfassten Mengen vorhanden')+'</small></div>'
+    +action('Ansehen','recipe-open',JSON.stringify([recipe.id,e.today()]),'soft')+'</div>';
+  return matches.slice(0,3).map(card).join('')+(matches.length>3?'<details class="suggestion-picker"><summary>Weitere Rezepte ('+(matches.length-3)+')</summary>'+matches.slice(3).map(card).join('')+'</details>':'');
 }
 function suggestPantryRecipes(stockId=''){
   const day=e.today(), selected=db.get('pantry',stockId)?.name??'';
@@ -1202,7 +1209,7 @@ function suggestOfferRecipes(start=''){
   const stores=[['','Alle Märkte'],...e.stores.map(store=>[store,store==='Aldi'?'ALDI':store==='Edeka'?'EDEKA':store])];
   modal('Rezepte zu Angeboten','<form id="offer-recipe-filters" class="stack"><div class="formgrid">'
     +'<label>Markt<select name="store">'+stores.map(([value,label])=>'<option value="'+esc(value)+'"'
-      +(route==='angebote'&&offerStore===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'
+      +(route==='angebote'&&(showOfferArticles()?offerStore:brochureStore)===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'
     +'<label>Einkaufstag<select name="day">'+dates.map(value=>'<option value="'+value+'"'+(value===day?' selected':'')+'>'
       +(value===today?'Heute':date(value,{weekday:'short',day:'numeric',month:'numeric'}))+'</option>').join('')+'</select></label></div>'
     +field('Zutaten kombinieren','wanted','','search','maxlength="200" placeholder="z. B. Hähnchen, Paprika, Reis"')
@@ -1524,6 +1531,7 @@ document.addEventListener('click',async event=>{
       }
       finally {el.disabled=false;}
     }
+    if(task==='family-shop'){selectGroup('');location.hash='einkauf';render();shopping=true;shoppingStore='';showDone=false;render();}
     if(task==='shopping'){shopping=!shopping;showDone=false;render();}
     if(task==='choose-group') groupPicker();
     if(task==='select-group'||task==='family-list'){
@@ -1588,7 +1596,7 @@ document.addEventListener('click',async event=>{
       if(updated.done) updated.checkedAt=new Date().toISOString();
       else delete updated.checkedAt;
       db.put('list',id,updated);
-      if(route==='einkauf'&&updated.done){
+      if((route==='einkauf'||route==='heute')&&updated.done){
         undoItem={id,checkedAt:updated.checkedAt};
         toast(item.name+' im Korb','undo-item');
       }else if(undoItem?.id===id) clearToast();
@@ -1598,7 +1606,7 @@ document.addEventListener('click',async event=>{
       const {id,checkedAt}=undoItem;
       clearToast();
       const item=db.get('list',id);
-      if(route==='einkauf'&&item?.done&&!item.deleted&&item.checkedAt===checkedAt){
+      if((route==='einkauf'||route==='heute')&&item?.done&&!item.deleted&&item.checkedAt===checkedAt){
         const updated={...item,done:false};
         delete updated.checkedAt;
         db.put('list',id,updated);
@@ -1936,6 +1944,12 @@ dialog.addEventListener('change',async event=>{
       refreshPlannedShopping();
     } catch(error){event.target.checked=!event.target.checked;toast(error.message);}
     return;
+  }
+  if(event.target.form?.id==='plan-form'&&event.target.name==='start'&&event.target.value){
+    const preferred=event.target.form.elements.preferred;
+    if(preferred.value===preferred.defaultValue){
+      preferred.value=preferred.defaultValue=suggestedPlanIngredients(event.target.value);
+    }
   }
   if(event.target.form?.id==='recipe-assign'&&event.target.name==='day'){
     $('recipe-replace').innerHTML=recipeReplaceHint(event.target.value);

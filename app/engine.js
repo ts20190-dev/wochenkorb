@@ -262,6 +262,28 @@ export function recipeOfferMatches(recipe, offers) {
   return recipe.ingredients.filter(item=>offers.some(offer=>matchesIngredientOffer(item,offer)));
 }
 
+export function pantrySuggestions(catalog,{day=today(),pantry=[],basics=[],portions=4,requested=[],avoid='',ratings={}}){
+  const fresh=pantry.filter(row=>row.quantity>0&&(!row.expiry||row.expiry>=day));
+  const soon=shift(day,2);
+  const excluded=avoid.split(',').map(normalize).filter(Boolean);
+  return Object.values(catalog).flatMap(recipe=>{
+    const names=[recipe.name,...recipe.ingredients.map(item=>item.name)].map(normalize);
+    if(excluded.some(word=>names.some(name=>name.includes(word)))) return [];
+    const wanted=matchingIngredients(recipe,requested);
+    const available=[], urgent=[];
+    for(const item of recipe.ingredients){
+      if(item.unmeasured||item.measure) continue;
+      const rows=fresh.filter(row=>row.unit===item.unit&&samePantryIngredient(row.name,item.name));
+      if(rows.length) available.push(item.name);
+      if(rows.some(row=>row.expiry&&row.expiry<=soon)) urgent.push(item.name);
+    }
+    if(requested.length?!wanted.length:!available.length) return [];
+    const missing=needsForPlan([{day,recipe:recipe.id,portions}],fresh,catalog,basics);
+    return [{recipe,wanted,available,urgent,missing,rating:ratings[recipe.id]??0}];
+  }).sort((a,b)=>b.wanted.length-a.wanted.length||b.urgent.length-a.urgent.length||
+    a.missing.length-b.missing.length||b.available.length-a.available.length||b.rating-a.rating||a.recipe.minutes-b.recipe.minutes);
+}
+
 export function regionalBranchOffers(offers, selectedMarkets={}){
   const preferred=new Map();
   for(const offer of offers){
