@@ -4,6 +4,8 @@ SIXPACK liegt als Lit/Vite-PWA mit deutschem TV- und Smartphone-Interface vor. D
 
 ## Implementiert
 
+- Ohne Fernseher kann ein Gastgeber-Handy die Runde leiten, Medien abspielen und selbst als Spieler teilnehmen. Gäste treten per QR-Code oder Link bei.
+
 - TV-Raum mit QR-Beitritt, Spielerprofil, Farben und Avataren. Die erste beigetretene Person leitet und spielt mit.
 - 30-, 60-, 90- und 120-Minuten-Shows, freie Auswahl, Musik, Nostalgie, Familie und Party ab 18. Einzelwertung sowie feste und wechselnde Teams.
 - Quiz, Reihenfolge, Schätzung, Bildmotiv, Abstimmungen, Bluff, persönliche Beiträge, geheime Hinweise, Reaktion, Gedächtnis, mündliche Bühnenrunden und Musikspiele. Zeichnen verwendet Papier, während die App Begriffe zuweist und Punkte verwaltet.

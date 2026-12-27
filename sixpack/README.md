@@ -8,6 +8,12 @@ Der Pages-Workflow im Repository-Root erstellt beide Apps und liefert SIXPACK im
 
 Das folgende lokale Setup und die Schritte für ein eigenständiges Deployment funktionieren aus diesem Ordner.
 
+## Ohne Fernseher spielen
+
+Auf einem Smartphone **Ohne Fernseher spielen** wählen, den Veranstalterschlüssel einfügen und das eigene Spielerprofil anlegen. Unter **Mitspieler einladen** können die anderen den QR-Code scannen oder den Beitrittslink öffnen. Ab drei Personen kann der Gastgeber die Show starten und auf seinem Handy genauso antworten wie die Gäste.
+
+Eigene Songs und Filme werden auf dem Gastgeber-Handy ausgewählt und dort abgespielt. Bei Film- und Bildrunden schaut die Gruppe gemeinsam auf dieses Display. Bei Musik kann das Gastgeber-Handy beispielsweise an einem Bluetooth-Lautsprecher hängen. Das Gastgeber-Handy sollte während der Runde geöffnet bleiben.
+
 ## Zeitspur spielen
 
 Am Fernseher **Spielraum erstellen** wählen. Den Freischalt-QR-Code mit dem Smartphone scannen, dort den Veranstalterschlüssel einfügen und **TV freischalten** tippen. Danach wechselt der Fernseher zum QR-Code für die Gäste. Wer am Fernseher eine Tastatur hat, kann den Schlüssel auch direkt am Gerät eingeben.

@@ -68,6 +68,7 @@ export const games: Record<string, [string, Input, string]> = {
 };
 export interface Entry { value: string; at: number; boost: boolean; stake?: number }
 export interface GameState {
+  hostOnPhone?: boolean;
   phase: Phase;
   players: Player[];
   lead: string;
