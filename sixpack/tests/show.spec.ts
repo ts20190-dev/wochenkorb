@@ -1,0 +1,157 @@
+import { randomBytes } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import type { GameState } from '../src/engine';
+
+async function readState(page: Page) {
+  return page.locator('sixpack-app').evaluate(element => ({
+    state: (element as Element & { state: GameState }).state,
+    now: Date.now(),
+  }));
+}
+
+test('six bots play a complete two-hour show', async ({ page }, testInfo) => {
+  const pageErrors: Error[] = [];
+  page.on('pageerror', error => pageErrors.push(error));
+  await page.addInitScript(() => {
+    let seed = 134957;
+    Math.random = () => {
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  await page.goto('/?simulate=1');
+  await expect(page.getByAltText('QR-Code zum Beitreten')).toBeVisible();
+  await expect(page.locator('.mini-phone')).toHaveCount(6);
+  await page.screenshot({ path: testInfo.outputPath('tv-simulator.png'), fullPage: true, animations: 'disabled' });
+  await page.getByLabel('Dauer').selectOption('120');
+  await page.getByRole('button', { name: /Show starten/ }).click();
+  await expect(page.locator('.roundhead')).toContainText('RUNDE 01');
+
+  const started = await readState(page);
+  expect(started.state.duration).toBe(120);
+  expect(started.state.showUntil - started.now).toBeGreaterThan(7_190_000);
+
+  const phases = new Set<string>();
+  const games = new Set<string>();
+  let snapshot = started;
+  for (let step = 0; step < 1400 && snapshot.state.phase !== 'final'; step++) {
+    const { state, now } = snapshot;
+    phases.add(state.phase);
+    if (state.card) games.add(state.card.game);
+    const target = state.phase === 'play' && state.submitted.length === 0
+      ? Math.min(state.until, Math.max(state.starts + 1250, now + 1300))
+      : state.until;
+    await page.clock.fastForward(Math.max(target - now + 220, 220));
+    snapshot = await readState(page);
+  }
+
+  expect(phases).toEqual(new Set(['ready', 'play', 'vote', 'reveal']));
+  expect(games.size).toBeGreaterThanOrEqual(20);
+  expect(snapshot.now).toBeGreaterThanOrEqual(started.state.showUntil);
+  expect(snapshot.now - started.state.showUntil).toBeLessThan(90_000);
+  expect(snapshot.state.round).toBeGreaterThan(40);
+  expect(snapshot.state.players.some(player => player.points > 0)).toBe(true);
+  await expect(page.getByText('SIEGEREHRUNG')).toBeVisible();
+  await expect(page.locator('.podium .person')).toHaveCount(6);
+  await page.screenshot({ path: testInfo.outputPath('tv-finale.png'), fullPage: true, animations: 'disabled' });
+  expect(pageErrors).toEqual([]);
+});
+
+test('TV and six phones join, reload, score and keep private prompts out of common state', async ({
+  page: tv,
+  context,
+}, testInfo) => {
+  const errors: Error[] = [];
+  tv.on('pageerror', error => errors.push(error));
+  const code = 'SIM' + randomBytes(4).toString('hex').toUpperCase();
+  const names = ['Alex', 'Robin', 'Mika', 'Kira', 'Pia', 'Kim'];
+  const phones: Page[] = [];
+  await tv.setViewportSize({ width: 1440, height: 900 });
+  await tv.clock.install();
+  await tv.goto(`/?tv=${code}`);
+  const qr = tv.getByAltText('QR-Code zum Beitreten');
+  await expect(qr).toBeVisible();
+  const joinPath = await tv.getByRole('link', { name: 'Beitrittslink' }).getAttribute('href');
+  expect(joinPath).toMatch(new RegExp(`join=${code}$`));
+
+  for (const [index, name] of names.entries()) {
+    const phone = await context.newPage();
+    await phone.setViewportSize({ width: 390, height: 844 });
+    phone.on('pageerror', error => errors.push(error));
+    phones.push(phone);
+    await phone.goto(joinPath!);
+    await phone.getByLabel('Dein Name').fill(name);
+    if (index === 0) {
+      await phone.getByRole('button', { name: '🦊' }).click();
+      await phone.getByRole('button', { name: 'Mint' }).click();
+    }
+    await phone.getByRole('button', { name: /Raum beitreten/ }).click();
+    await expect(phone.getByRole('heading', { name: 'In der Runde.' })).toBeVisible();
+  }
+  await expect(tv.getByText('6 von 12 Plätzen · mindestens 3 Spieler')).toBeVisible();
+  await expect(phones[0].getByText('SPIELLEITUNG', { exact: true })).toBeVisible();
+  await expect(phones[1].getByText('SPIELLEITUNG', { exact: true })).toHaveCount(0);
+  await tv.screenshot({ path: testInfo.outputPath('tv-lobby.png'), fullPage: true, animations: 'disabled' });
+  const lead = phones[0];
+  await lead.getByLabel('Spielabend').selectOption('free');
+  await lead.getByRole('combobox', { name: 'Spiel', exact: true }).selectOption('quiz');
+  await lead.getByRole('button', { name: 'Show starten' }).click();
+  await expect(lead.getByRole('heading', { name: 'Mach dich bereit.' })).toBeVisible();
+  await tv.clock.fastForward(3800);
+
+  const question = await tv.locator('.question h1').innerText();
+  const expectedAnswer = question.includes('Sn') ? 'Zinn' : 'München';
+  const wrongAnswer = expectedAnswer === 'Zinn' ? 'Silber' : 'Dresden';
+  await expect(lead.getByRole('heading', { name: question, exact: true })).toBeVisible();
+  const before = (await readState(lead)).state;
+  expect(before.card).not.toHaveProperty('answer');
+  expect(before.card).not.toHaveProperty('explanation');
+  expect(before.reveal).toBeUndefined();
+  await lead.screenshot({ path: testInfo.outputPath('smartphone-quiz.png'), fullPage: true, animations: 'disabled' });
+
+  await phones[5].goto('about:blank');
+  await expect(tv.locator('.standings .person')).toHaveCount(6);
+  await phones[5].goto(joinPath!);
+  await expect(phones[5].getByRole('heading', { name: question, exact: true })).toBeVisible();
+  await expect(phones[5].locator('.playerline')).toContainText('Kim');
+  await expect(tv.locator('.standings .person')).toHaveCount(6);
+
+  await lead.getByLabel(/Joker einsetzen/).check();
+  await lead.getByRole('button', { name: expectedAnswer, exact: true }).click();
+  await expect(lead.getByText('Eingabe gespeichert')).toBeVisible();
+  await expect(tv.getByText('1 / 6 Antworten')).toBeVisible();
+  for (const phone of phones.slice(1)) await phone.getByRole('button', { name: wrongAnswer, exact: true }).click();
+  await expect(tv.getByText('AUFLÖSUNG')).toBeVisible();
+  await expect(tv.getByRole('heading', { name: expectedAnswer })).toBeVisible();
+  await expect(lead.getByText('200 Punkte in dieser Runde')).toBeVisible();
+  await expect(phones[1].getByText('0 Punkte in dieser Runde')).toBeVisible();
+
+  await lead.getByRole('combobox', { name: 'Spiel', exact: true }).selectOption('charades');
+  await lead.getByRole('button', { name: 'Nächste Runde' }).click();
+  await expect(lead.getByRole('heading', { name: 'Mach dich bereit.' })).toBeVisible();
+  await tv.clock.fastForward(3800);
+  await expect(phones[1].locator('.secret')).toContainText('Ein Pinguin auf Rollschuhen');
+  await expect(tv.getByText('Ein Pinguin auf Rollschuhen')).toHaveCount(0);
+  for (const [index, phone] of phones.entries()) {
+    if (index !== 1) await expect(phone.locator('.secret')).toHaveCount(0);
+    const { state } = await readState(phone);
+    expect(JSON.stringify(state)).not.toContain('Ein Pinguin auf Rollschuhen');
+  }
+  await phones[1].screenshot({ path: testInfo.outputPath('smartphone-geheimbegriff.png'), fullPage: true, animations: 'disabled' });
+
+  await lead.getByLabel('Wer hat richtig geraten?').selectOption({ label: names[2] });
+  await lead.getByRole('button', { name: 'Runde werten' }).click();
+  await expect(tv.getByRole('heading', { name: 'Ein Pinguin auf Rollschuhen' })).toBeVisible();
+  await expect(phones[1].locator('.secret')).toHaveCount(0);
+  await expect(phones[1].getByText('100 Punkte in dieser Runde')).toBeVisible();
+  await expect(phones[2].getByText('100 Punkte in dieser Runde')).toBeVisible();
+
+  await lead.getByRole('button', { name: 'Show beenden' }).click();
+  await expect(tv.getByText('SIEGEREHRUNG')).toBeVisible();
+  await expect(lead.getByText('Du hast 200 Punkte gesammelt.')).toBeVisible();
+  await lead.getByRole('button', { name: 'Abstimmen' }).click();
+  await expect(lead.getByText('Deine Stimme ist gespeichert.')).toBeVisible();
+  expect(errors).toEqual([]);
+});

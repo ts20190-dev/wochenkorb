@@ -1,0 +1,40 @@
+name: Fragenkatalog aktualisieren
+
+on:
+  schedule:
+    - cron: '39 5 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sixpack-content
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SIXPACK_DATABASE_URL: ${{ secrets.SIXPACK_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Anwendung des Datenbankimports prüfen
+        id: import
+        run: |
+          if [ -z "$SIXPACK_DATABASE_URL" ]; then
+            echo '::notice::SIXPACK_DATABASE_URL fehlt. Der Katalog wird erst nach der Einrichtung aktualisiert.'
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Neue Karten aus Wikidata erzeugen
+        if: steps.import.outputs.enabled == 'true'
+        run: python3 sixpack/scripts/refresh-wikidata.py --seed "$RUNNER_TEMP/sixpack-import.sql"
+      - name: In privaten Katalog importieren
+        if: steps.import.outputs.enabled == 'true'
+        env:
+          PGSSLMODE: require
+        run: |
+          psql "$SIXPACK_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/sixpack-import.sql"

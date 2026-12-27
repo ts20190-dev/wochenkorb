@@ -1,0 +1,13 @@
+node_modules/
+dist/
+playwright-report/
+test-results/
+.env*
+!.env.example
+# Production answer keys stay out of public GitHub Pages repositories.
+content/catalog.json
+supabase/seed.sql
+supabase/.temp/
+content/*.tsv
+content/__pycache__/
+scripts/__pycache__/

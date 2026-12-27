@@ -1,0 +1,674 @@
+import { LitElement, html, nothing } from 'lit';
+import QRCode from 'qrcode';
+import { avatars, colors, games, runtimeCards, tally, type Card, type Entry, type GameState, type Player } from './engine';
+import { demo } from './demo';
+import { connect, fetchCatalog } from './transport';
+import { LocalMusicProvider, matchesMusicCategory, musicCategories } from './music';
+import { ShowSound } from './sound';
+import './style.css';
+
+const params = new URLSearchParams(location.search);
+const token = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), x => x.toString(16).padStart(2, '0')).join('');
+const roomCode = () => token().slice(0, 9).toUpperCase();
+const urlFor = (mode: string, room: string) => {
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set(mode, room);
+  return url.href;
+};
+const shuffle = <T>(values: T[]): T[] => values.map(value => ({ value, order: Math.random() })).sort((a,b) => a.order-b.order).map(x => x.value);
+const isConfigured = !!(import.meta.env.VITE_SUPABASE_URL && (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY));
+const initial = (): GameState => ({phase:'lobby',players:[],lead:'',round:0,until:0,starts:0,showUntil:0,duration:120,mode:'mix',teams:'solo',teamPoints:[0,0],submitted:[],choices:[],available:[]});
+const playerFrom = (id: string, name: string, avatar: string, color: string): Player => ({id,name,avatar,color,points:0,team:0,joker:true});
+type Message = Record<string, any>;
+
+class Sixpack extends LitElement {
+  protected createRenderRoot() { return this; }
+  private screen = params.has('join') ? 'phone' : params.has('simulate') ? 'sim' : params.has('tv') ? 'tv' : 'home';
+  private code = (params.get('join') || params.get('tv') || (this.screen === 'sim' ? 'SIM' + roomCode().slice(0,7) : '')).toUpperCase();
+  private tv = this.screen === 'tv' || this.screen === 'sim';
+  private local = this.code.startsWith('SIM');
+  private playerId = '';
+  private secret = '';
+  private state = initial();
+  private session?: ReturnType<typeof connect>;
+  private catalog: Card[] = this.local ? demo : [];
+  private used = new Set<string>();
+  private current?: Card;
+  private entries: Record<string, Entry> = {};
+  private firstEntries: Record<string, Entry> = {};
+  private voteAuthors: string[] = [];
+  private privateWord = '';
+  private hiddenActor = '';
+  private ownBallot = -1;
+  private previous = '';
+  private qr = '';
+  private connected = false;
+  private keyRequired = false;
+  private organizerKey = '';
+  private bots = false;
+  private wantsJoin = false;
+  private name = '';
+  private avatar = avatars[0];
+  private color = colors[0];
+  private selected: number[] = [];
+  private boost = false;
+  private stake = 25;
+  private pace = 1;
+  private lastTick = 0;
+  private stopAt = 0;
+  private clock = window.setInterval(() => this.tick(), 200);
+  private sound = this.tv ? new ShowSound() : undefined;
+  private music = this.tv ? new LocalMusicProvider() : undefined;
+  private musicLog = '';
+  private musicCategory = '';
+  private trackIds: string[] = [];
+  private message = '';
+  private settings = { duration:120, mode:'mix', teams:'solo' };
+  private voice = false;
+  private lastHello = 0;
+  private lastBotKey = '';
+  private partyCards: Card[] = [];
+
+  connectedCallback() {
+    super.connectedCallback();
+    if (!this.code) return;
+    if (this.tv && !this.local && !sessionStorage.getItem('six-tv-ready-'+this.code)) {
+      this.keyRequired=true;
+      return;
+    }
+    this.openSession();
+  }
+  private openSession() {
+    this.session?.close();
+    if (this.tv && this.local) this.refreshAvailable();
+    if (this.tv) {
+      this.secret = sessionStorage.getItem('six-tv-'+this.code) || token();
+      sessionStorage.setItem('six-tv-'+this.code,this.secret);
+      if (!this.local) {
+        try {
+          const saved = JSON.parse(sessionStorage.getItem('six-save-'+this.code) || 'null');
+          if (saved) {
+            this.state = saved.state; this.current = saved.current; this.entries = saved.entries || {};
+            this.firstEntries = saved.firstEntries || {}; this.used = new Set(saved.used); this.voteAuthors = saved.voteAuthors || [];this.hiddenActor=saved.hiddenActor || '';this.partyCards=saved.partyCards || [];
+          }
+        } catch { /* start with an empty room if browser storage was cleared */ }
+      }
+      void QRCode.toDataURL(urlFor('join', this.code), { width:280,margin:2 }).then(qr => {this.qr=qr;this.requestUpdate();});
+    } else {
+      this.secret = sessionStorage.getItem('six-token-'+this.code) || token();
+      sessionStorage.setItem('six-token-'+this.code,this.secret);
+      this.playerId = sessionStorage.getItem('six-id-'+this.code) || token().slice(0,24);
+      sessionStorage.setItem('six-id-'+this.code,this.playerId);
+      const profile = localStorage.getItem('six-profile');
+      if (profile) {
+        try { const p=JSON.parse(profile); this.name=p.name;this.avatar=p.avatar;this.color=p.color; } catch { /* ignore stale profile */ }
+      }
+      this.wantsJoin = sessionStorage.getItem('six-joined-'+this.code)==='1';
+    }
+    this.session = connect(this.code,this.secret,m => this.receive(m), online => {
+      this.connected=online;
+      if (online && this.tv) {
+        this.keyRequired=false;this.organizerKey='';
+        if (!this.local) sessionStorage.setItem('six-tv-ready-'+this.code,'1');
+        this.publish();if (!this.local) void this.loadCatalog();
+      }
+      if (online && !this.tv && this.wantsJoin) this.hello();
+      this.requestUpdate();
+    },this.tv,this.organizerKey);
+    if (this.screen === 'sim') {
+      this.bots = true;
+      ['Mika','Jule','Sam','Alex','Kim','Robin'].forEach((name,i) => this.state.players.push(playerFrom('bot'+i,name,avatars[i],colors[i])));
+      this.state.lead='bot0';
+      this.refreshAvailable();
+      this.publish();
+    }
+  }
+  disconnectedCallback() { super.disconnectedCallback(); clearInterval(this.clock); this.session?.close(); }
+  private async loadCatalog() {
+    try {
+      this.catalog = (await fetchCatalog<Card>(this.code,this.secret)).map(card=>card.game==='vote' && /^wer (würde|könnte)/i.test(card.prompt) ? {...card,game:'likely'} : card);
+      this.message = this.catalog.length ? '' : 'Der Fragenkatalog fehlt. Bitte zuerst den SQL-Seed importieren.';
+      this.refreshAvailable(); this.publish();
+    } catch { this.message='Fragenkatalog nicht erreichbar. Die App versucht es erneut.'; this.requestUpdate(); }
+  }
+  private refreshAvailable() {
+    this.state.available = [...new Set([...this.catalog,...this.partyCards,...runtimeCards()].map(c=>c.game))];
+    const tracks = this.music?.remainingTracks.filter(track =>
+      !this.musicCategory || matchesMusicCategory(track, this.musicCategory)) ?? [];
+    const years = new Set(tracks.flatMap(track => track.year === undefined ? [] : [track.year]));
+    if (tracks.length) this.state.available.push('music-buzz');
+    if (tracks.some(track => track.artist)) this.state.available.push('music-title');
+    if (years.size) this.state.available.push('music-year');
+    if (years.size >= 2) this.state.available.push('music-earlier');
+    if (years.size >= 3) this.state.available.push('music-order');
+  }
+  private publish() {
+    if (!this.tv) return;
+    this.session?.send({type:'state',state:this.state});
+    if (!this.local) {
+      try { sessionStorage.setItem('six-save-'+this.code,JSON.stringify({state:this.state,current:this.current,entries:this.entries,firstEntries:this.firstEntries,used:[...this.used],voteAuthors:this.voteAuthors,hiddenActor:this.hiddenActor,partyCards:this.partyCards})); } catch { /* room continues if storage is full */ }
+    }
+    this.requestUpdate();
+  }
+  private unlock() {
+    void this.sound?.enable();
+    void this.music?.unlock().catch((error: Error) => {
+      this.musicLog = error.message;
+      this.requestUpdate();
+    });
+  }
+  private hello() {
+    this.lastHello=Date.now();
+    this.session?.send({type:'hello',id:this.playerId,token:this.secret,name:this.name,avatar:this.avatar,color:this.color});
+  }
+  private receive(m: Message) {
+    if (this.tv) {
+      if (m.type==='transport-error') {
+        this.message=String(m.message || 'Raumverbindung unterbrochen.');
+        if (!this.connected && !this.local) {
+          this.keyRequired=true;
+          sessionStorage.removeItem('six-tv-ready-'+this.code);
+        }
+        this.requestUpdate();return;
+      }
+      if (m.type==='hello' && typeof m.id==='string' && typeof m.name==='string' && m.name.trim()) {
+        const profile = {name:m.name.trim().slice(0,24),avatar:avatars.includes(m.avatar)?m.avatar:avatars[0],color:colors.includes(m.color)?m.color:colors[0]};
+        const existing = this.state.players.find(p=>p.id===m.id);
+        if (!existing && this.state.phase==='lobby' && this.state.players.length<12) {
+          this.state.players.push(playerFrom(m.id,profile.name,profile.avatar,profile.color));
+          this.state.lead ||= m.id;
+        }
+        if (existing && this.state.phase==='lobby') Object.assign(existing,profile);
+        if (!existing && !this.state.players.some(p=>p.id===m.id)) {
+          this.session?.send({type:'private',id:m.id,notice:'Der Raum ist voll oder die Show läuft bereits.'});
+        }
+        this.publish(); this.sendWord(m.id);
+      }
+      if (m.type==='action') this.action(m.id,m.cmd,m);
+      return;
+    }
+    if (m.type==='state') {
+      const next = m.state as GameState;
+      if (!next?.players) return;
+      this.state=next;
+      const key=this.state.round+':'+this.state.phase;
+      if (key!==this.previous) {
+        this.previous=key;
+        this.selected=[]; this.boost=false; this.stake=25; this.stopAt=0; this.ownBallot=-1;
+        if (next.phase==='ready' || next.phase==='reveal') this.privateWord='';
+      }
+    }
+    if (m.type==='transport-error') this.message=String(m.message || 'Raumverbindung unterbrochen.');
+    if (m.type==='private' && m.id===this.playerId) {
+      if (m.round===this.state.round) { this.privateWord=m.word || '';this.ownBallot=m.ownBallot ?? -1; }
+      this.message=m.notice || '';
+    }
+    this.requestUpdate();
+  }
+  private send(cmd: string, extra: Message={}) {
+    if (this.tv) this.action(this.state.lead,cmd,{...extra,round:this.state.round});
+    else this.session?.send({type:'action',id:this.playerId,token:this.secret,cmd,...extra,round:this.state.round});
+  }
+  private sendWord(id: string) {
+    if (this.state.phase==='vote') {
+      this.session?.send({type:'private',id,round:this.state.round,ownBallot:this.voteAuthors.indexOf(id)});return;
+    }
+    if (!this.current || this.state.phase!=='play') return;
+    const input=games[this.current.game]?.[1];
+    let word='';
+    if (input==='stage' && id===this.state.actor) word=[this.current.prompt,...(this.current.options || []).map(x=>'Verboten: '+x)].join(' · ');
+    if (this.current.game==='undercover') word=id===this.hiddenActor ? this.current.options?.[0] || '' : this.current.prompt;
+    if (word) this.session?.send({type:'private',id,round:this.state.round,word});
+  }
+  private action(id: string, cmd: string, m: Message) {
+    const p = this.state.players.find(p=>p.id===id);
+    if (!p) return;
+    if (cmd==='personal' && this.state.phase==='lobby') {
+      const fields=[m.quote,m.truth1,m.truth2,m.lie].map(value=>typeof value==='string'?value.trim().slice(0,120):'');
+      this.partyCards=this.partyCards.filter(card=>!card.id.endsWith('-'+id));
+      if (fields[0]) this.partyCards.push({id:'quote-'+id,game:'quote',prompt:'„'+fields[0]+'“',answer:id});
+      if (fields.slice(1).every(Boolean) && new Set(fields.slice(1)).size===3) {
+        const options=shuffle(fields.slice(1));
+        this.partyCards.push({id:'truths-'+id,game:'truths',prompt:'Welche Aussage von '+p.name+' ist erfunden?',options,answer:options.indexOf(fields[3])});
+      }
+      this.refreshAvailable();this.publish();return;
+    }
+    if (cmd==='favorite' && this.state.phase==='final' && !p.favorite && typeof m.value==='string' && m.value in games) {
+      p.favorite=m.value; this.publish(); return;
+    }
+    if (cmd==='answer' && ['play','vote'].includes(this.state.phase) && m.round===this.state.round && !this.entries[id] && Date.now()<=this.state.until) {
+      const input=games[this.current?.game || '']?.[1];
+      const value=typeof m.value==='string' ? m.value.trim().slice(0,180) : '';
+      if (!value) return;
+      if (this.state.phase==='vote' && (!this.state.choices[Number(value)] || this.voteAuthors[Number(value)]===id)) return;
+      if (this.state.phase==='play') {
+        if (input==='stage') return;
+        if (input==='person' && !this.state.players.some(p=>p.id===value)) return;
+        if (input==='choice' && !this.state.card?.options?.[Number(value)]) return;
+        if ((input==='number' || input==='stop') && (!Number.isFinite(Number(value)) || (input==='stop' && (Number(value)<0 || Number(value)>25000)))) return;
+      }
+      const requestedStake=[25,50,100].includes(Number(m.stake)) ? Number(m.stake) : 25;
+      this.entries[id]={value,at:Date.now(),boost:!!m.boost && p.joker,stake:Math.min(p.points,requestedStake)};
+      if (this.entries[id].boost) p.joker=false;
+      this.state.submitted=Object.keys(this.entries); this.publish();
+      if (this.state.submitted.length>=this.state.players.length && !['reflex','stage'].includes(input)) this.resolve();
+      return;
+    }
+    if (id!==this.state.lead) return;
+    if (cmd==='start' && this.state.phase==='lobby' && this.state.players.length>=3 && this.state.available.length) {
+      this.state.duration=[30,60,90,120].includes(Number(m.duration)) ? Number(m.duration) : 120;
+      this.state.mode=['mix','free','music','nostalgia','adult','family'].includes(m.mode) ? m.mode : 'mix';
+      this.state.teams=['fixed','rotate'].includes(m.teams) ? m.teams : 'solo';
+      this.state.showUntil=Date.now()+this.state.duration*60000;
+      this.state.players.forEach((p,i)=>p.team=i%2);
+      this.next(m.game);
+    }
+    if (cmd==='next' && this.state.phase==='reveal') this.next(m.game);
+    if (cmd==='judge' && this.state.phase==='play' && m.round===this.state.round && games[this.current?.game || '']?.[1]==='stage') this.resolve(String(m.value || ''));
+    if (cmd==='finish' && this.state.phase==='reveal') this.finish();
+    if (cmd==='replay' && this.state.phase==='final') {
+      const { players,lead,available }=this.state;
+      this.state={...initial(),players:players.map(p=>({...p,points:0,joker:true,favorite:undefined})),lead,available};
+      this.used.clear(); this.publish();
+    }
+  }
+  private next(preferred?: string) {
+    const s=this.state;
+    const cards=[...this.catalog,...this.partyCards,...runtimeCards()];
+    const eligible = cards.filter(c=>games[c.game] && (!c.adult || s.mode==='adult'));
+    const musicModes=s.available.filter(x=>x.startsWith('music-'));
+    const modeCards=s.mode==='nostalgia' ? eligible.filter(c=>['nostalgia','film','timeline'].includes(c.game)) : eligible;
+    const pool=modeCards.length ? modeCards : eligible;
+    const selectable=pool.filter(c=>!this.used.has(c.id) && c.game!==this.current?.game);
+    const fresh=pool.filter(c=>!this.used.has(c.id));
+    const groups=[[ 'quiz','film','nostalgia','boolean','risk','image' ],[ 'estimate','higher','timeline' ],[ 'vote','personal','majority','dilemma','funny','bluff','quote','truths','undercover' ],[ 'reflex','stop','stroop','memory' ],[ 'draw','charades','taboo','mission' ]];
+    const group = groups[s.round%groups.length];
+    const varied = shuffle(selectable.filter(c=>group.includes(c.game)));
+    const requested=pool.filter(c=>c.game===preferred);
+    const automaticMusic=s.mode==='music' && musicModes.length && s.round%4!==3;
+    const musicGame=musicModes.includes(preferred || '') ? preferred : automaticMusic ? musicModes[s.round%musicModes.length] : '';
+    let card=musicGame ? this.pickMusic(musicGame) : undefined;
+    card ||= shuffle(requested.filter(c=>!this.used.has(c.id)))[0] || shuffle(requested)[0] || (s.round===0 ? fresh.find(c=>c.game==='quiz') : undefined) || varied[0] || shuffle(selectable)[0] || shuffle(fresh)[0] || shuffle(pool)[0];
+    if (!card) { this.finish(); return; }
+    this.current=card; this.used.add(card.id);
+    this.entries={}; this.firstEntries={};this.voteAuthors=[];s.submitted=[];s.choices=[];
+    const {answer: _answer,explanation: _explanation,image: _image,...publicCard}=card;
+    const hidden=games[card.game][1]==='stage' || card.game==='undercover';
+    s.card=hidden ? {...publicCard,prompt:games[card.game][0],options:undefined} : publicCard;
+    this.hiddenActor=card.game==='undercover' ? shuffle(s.players)[0]?.id || '' : '';
+    s.actor=games[card.game][1]==='stage' ? s.players[s.round%s.players.length]?.id : undefined;
+    if (s.teams==='rotate' && s.round%3===0) shuffle(s.players).forEach((p,i)=>p.team=i%2);
+    s.round++; s.phase='ready'; s.until=Date.now()+3500; s.starts=0; s.reveal=undefined;
+    this.sound?.effect('start'); if (this.voice) this.sound?.speak(games[card.game][0]+'. '+games[card.game][2]);
+    this.publish();
+  }
+  private pickMusic(game: string): Card | undefined {
+    if (!this.music) return;
+    const count = game === 'music-order' ? 3 : game === 'music-earlier' ? 2 : 1;
+    const tracks = this.music.pick(count, this.musicCategory || undefined, track => {
+      if (game === 'music-title') return Boolean(track.artist);
+      if (game === 'music-buzz') return true;
+      return track.year !== undefined;
+    }, count > 1 ? track => track.year : undefined);
+    if (!tracks.length) return;
+    this.trackIds = tracks.map(track => track.id);
+    this.musicLog = '';
+    this.refreshAvailable();
+    const order=tracks.map((_,i)=>i).sort((a,b)=>Number(tracks[a].year)-Number(tracks[b].year));
+    const label=tracks.map((t,i)=>String.fromCharCode(65+i)+' – '+t.artist+' · '+t.title+(t.year?' ('+t.year+')':'')).join(' / ');
+    const answer=game==='music-year' ? Number(tracks[0].year) : game==='music-order' ? order.join(',') : game==='music-earlier' ? order[0] : game==='music-buzz' ? tracks[0].title : tracks[0].title+' '+tracks[0].artist;
+    return {id:'music-'+token(),game,prompt:games[game][2],options:count>1?tracks.map((_,i)=>'Hörprobe '+String.fromCharCode(65+i)):undefined,answer,explanation:label,duration:count>1?60:40};
+  }
+  private playTracks(card: Card) {
+    this.trackIds.forEach((id,i)=>setTimeout(()=>{
+      if (this.current?.id!==card.id || this.state.phase!=='play') return;
+      void this.music?.play(id, {start: 0, seconds: 10}).catch((error: Error) => {
+        this.musicLog = error.message;
+        this.requestUpdate();
+      });
+    },i*11500));
+  }
+  private play() {
+    if (!this.current) return;
+    this.state.phase='play'; this.state.starts=Date.now()+(this.current.game==='reflex'?2000+Math.random()*4500:0);
+    this.state.until=Date.now()+1000*(this.current.duration || (games[this.current.game][1]==='stage'?60:Math.round(40*this.pace)));
+    this.publish(); this.state.players.forEach(p=>this.sendWord(p.id));
+    if (this.current.game.startsWith('music-')) this.playTracks(this.current);
+  }
+  private resolve(judge?: string) {
+    const c=this.current;
+    if (!c) return;
+    this.music?.stop();
+    const s=this.state;
+    if (s.phase==='play' && ['funny','bluff'].includes(c.game)) {
+      this.firstEntries=this.entries;
+      const values=Object.entries(this.entries).map(([id,e])=>({id,value:e.value}));
+      if (c.game==='bluff' && c.answer) values.push({id:'',value:String(c.answer)});
+      const choices=shuffle(values);
+      if (choices.length>1) {
+        this.voteAuthors=choices.map(x=>x.id); s.choices=choices.map(x=>x.value);
+        this.entries={}; s.submitted=[];s.phase='vote';s.until=Date.now()+25000;this.publish();s.players.forEach(p=>this.sendWord(p.id));return;
+      }
+    }
+    let scored=c;
+    if (c.game==='undercover') scored={...c,answer:this.hiddenActor};
+    if (c.game==='bluff') scored={...c,answer:this.voteAuthors.indexOf('')};
+    let awards=tally(scored,this.entries,s.starts);
+    if (s.phase==='vote' && c.game==='funny') {
+      awards=Object.fromEntries(Object.entries(awards).filter(([,n])=>n>0).map(([voter])=>[this.voteAuthors[Number(this.entries[voter].value)],100]));
+    }
+    if (s.phase==='vote' && c.game==='bluff') {
+      for (const e of Object.values(this.entries)) {
+        const author=this.voteAuthors[Number(e.value)];
+        if (author) awards[author]=(awards[author] || 0)+50;
+      }
+    }
+    if (games[c.game][1]==='stage') awards=judge && s.players.some(p=>p.id===judge) ? Object.fromEntries([...new Set([judge,s.actor])].map(id=>[id,100])) : {};
+    if (c.game==='dilemma') awards=Object.fromEntries(Object.keys(this.entries).map(id=>[id,25]));
+    if (['quiz','film','nostalgia','boolean'].includes(c.game)) {
+      const rate=Object.values(awards).filter(n=>n>0).length/Math.max(1,s.players.length);
+      this.pace=rate>=.75 ? Math.max(.65,this.pace-.1) : rate<.35 ? Math.min(1.3,this.pace+.1) : this.pace;
+    }
+    const finale=s.showUntil-Date.now()<120000;
+    if (finale) awards=Object.fromEntries(Object.entries(awards).map(([id,n])=>[id,n*2]));
+    s.teamPoints ||= [0,0];
+    for (const p of s.players) {
+      const previous=p.points;
+      p.points=Math.max(0,previous+(awards[p.id]||0));
+      if (p.id in awards) {
+        awards[p.id]=p.points-previous;
+        if (s.teams!=='solo') s.teamPoints[p.team]=Math.max(0,s.teamPoints[p.team]+awards[p.id]);
+      }
+    }
+    const answer=games[c.game][1]==='stage' ? c.prompt
+      : c.game==='undercover' ? s.players.find(p=>p.id===this.hiddenActor)?.name || ''
+      : c.game==='quote' ? s.players.find(p=>p.id===c.answer)?.name || ''
+      : c.game==='timeline' || c.game==='music-order' ? String(c.answer).split(',').map(i=>c.options?.[Number(i)]).join(' → ')
+      : c.game==='stop' ? '10 Sekunden'
+      : c.game==='reflex' ? 'Der schnellste gültige Start gewinnt.'
+      : c.game==='estimate' || c.game==='music-year' ? String(c.answer)
+      : c.options && typeof c.answer==='number' ? c.options[c.answer] : c.answer===undefined ? '' : String(c.answer);
+    s.reveal={answer,explanation:c.explanation || (finale?'Finalrunde mit doppelten Punkten.':''),awards,responses:Object.fromEntries(Object.entries(this.entries).map(([id,e])=>[id,s.phase==='vote' ? s.choices[Number(e.value)] : c.options?.[Number(e.value)] ?? s.players.find(p=>p.id===e.value)?.name ?? e.value]))};
+    s.phase='reveal';s.until=Date.now()+12000; this.sound?.effect('reveal'); this.publish();
+  }
+  private finish() {
+    this.state.phase='final';this.state.until=0;
+    this.sound?.effect('finale'); if (this.voice) this.sound?.speak('Das war SIXPACK! Applaus für eure Runde.');
+    try {
+      const history=JSON.parse(localStorage.getItem('six-history') || '[]');
+      localStorage.setItem('six-history',JSON.stringify([{at:Date.now(),rounds:this.state.round,players:this.state.players.map(({name,points})=>({name,points}))},...history].slice(0,20)));
+    } catch { /* browser can block permanent storage */ }
+    this.publish();
+  }
+  private tick() {
+    const now=Date.now();
+    if (this.tv) {
+      const {phase,until,showUntil,mode}=this.state;
+      if (this.bots) this.botTick();
+      const seconds=Math.ceil((until-now)/1000);
+      if ((phase==='ready'||phase==='play') && seconds>0 && seconds<=3 && this.lastTick!==seconds) this.sound?.effect('tick');
+      this.lastTick=seconds;
+      if (until && now>=until) {
+        if (phase==='ready') this.play();
+        if (phase==='play' || phase==='vote') this.resolve();
+        if (phase==='reveal' && now>=showUntil) this.finish();
+        else if (phase==='reveal' && mode!=='free') this.next();
+      }
+      if (!this.local && this.connected && !this.catalog.length && now-this.lastHello>10000) {this.lastHello=now;void this.loadCatalog();}
+    } else if (this.wantsJoin && !this.state.players.some(p=>p.id===this.playerId) && now-this.lastHello>4000) this.hello();
+    if (this.code) this.requestUpdate();
+  }
+  private botTick() {
+    const s=this.state,c=this.current;
+    if (!c || !['play','vote'].includes(s.phase)) return;
+    const key=s.round+':'+s.phase;
+    if (key===this.lastBotKey || Date.now()-s.starts < 850) return;
+    this.lastBotKey=key;
+    const input=games[c.game][1];
+    if (input==='stage') {
+      this.action(s.lead,'judge',{round:s.round,value:s.players.find(p=>p.id!==s.actor)?.id});return;
+    }
+    s.players.forEach((p,i)=>{
+      const value=s.phase==='vote' ? String(s.choices.findIndex((_,index)=>this.voteAuthors[index]!==p.id))
+        : input==='person' ? s.players[(i+1)%s.players.length].id
+        : input==='number' ? String(Number(c.answer)+i*3)
+        : input==='stop' ? String(10000+i*43)
+        : input==='choice' ? String(i%(s.card?.options?.length||1))
+        : input==='sort' ? s.card?.options?.map((_,i)=>i).join(',') || '0'
+        : input==='memory' ? c.prompt : input==='reflex' ? 'go' : ['Weltraumkeks','Ein UFO im Keller','Pausenbrot XXL','Eine Gurke','Käsealarm','Tanzpause'][i];
+      this.action(p.id,'answer',{round:s.round,value});
+    });
+  }
+  private badge(p: Player, points=false) {
+    return html`<span class="person" style="--player:${p.color}"><b>${p.avatar}</b><span>${p.name}</span>${points ? html`<strong>${p.points}</strong>` : nothing}</span>`;
+  }
+  private home() {
+    return html`<div class="landing"><div class="orb one"></div><div class="orb two"></div><section class="hero">
+      <span class="kicker"><i></i> DIE SPIELSHOW FÜR EURE RUNDE</span>
+      <h1 class="wordmark">SIX<span>PACK</span><em>.</em></h1>
+      <p>Wer blufft am besten, wer buzzert zuerst und wer holt die meisten Punkte?</p>
+      <div class="actions">${isConfigured ? html`<a class="primary" href=${urlFor('tv',roomCode())}>Spielraum erstellen <span>↗</span></a>` : nothing}
+      <a class=${isConfigured?'secondary':'primary'} href="?simulate=1">Simulator starten <span>↗</span></a></div>
+      ${isConfigured ? html`<form class="join-code" @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);location.href=urlFor('join',String(f.get('code')).trim().toUpperCase());}}><label>Raumcode <input name="code" required pattern="[A-Za-z0-9]{5,12}" placeholder="Raumcode eingeben"></label><button>Beitreten</button></form>` : html`<p class="muted note">Der Simulator läuft mit sechs Bots. Online-Räume benötigen eine verbundene Supabase-Instanz.</p>`}
+      ${this.historyView()}
+      </section><div class="hero-art"  aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div><div class="bolt">ϟ</div></div>
+      <footer><span>3–12 SPIELER</span><span>30–120 MINUTEN</span><span>TV + SMARTPHONES</span></footer></div>`;
+  }
+  private historyView() {
+    try {
+      const history=JSON.parse(localStorage.getItem('six-history') || '[]') as {at:number;rounds:number;players:{name:string;points:number}[]}[];
+      if (!history.length) return nothing;
+      return html`<details class="personal"><summary>Vergangene Spielabende auf diesem Gerät</summary>
+        ${history.slice(0,5).map(show=>html`<p>${new Date(show.at).toLocaleDateString('de-DE')} · ${show.rounds} Runden · ${[...show.players].sort((a,b)=>b.points-a.points).map(p=>p.name+' '+p.points).join(' · ')}</p>`)}
+        </details>`;
+    } catch { return nothing; }
+  }
+  private header() {
+    return html`<header><a class="brand" href="./">SIX<span>PACK</span><em>.</em></a><span class="status"><i class=${this.connected?'online':''}></i>${this.screen==='sim'?'SIMULATOR':this.connected?this.code:'VERBINDET …'}</span></header>`;
+  }
+  private settingsForm() {
+    const s=this.settings;
+    return html`<div class="setup">
+      <label>Dauer <select .value=${String(s.duration)} @change=${(e:Event)=>s.duration=Number((e.target as HTMLSelectElement).value)}>${[30,60,90,120].map(n=>html`<option value=${String(n)} ?selected=${s.duration===n}>${n} Minuten</option>`)}</select></label>
+      <label>Spielabend <select @change=${(e:Event)=>{s.mode=(e.target as HTMLSelectElement).value;this.requestUpdate();}}>${Object.entries({mix:'Automatische Spielshow',free:'Freie Spielauswahl',music:'Musikabend',nostalgia:'Nostalgieabend',adult:'Party ab 18',family:'Familienmodus'}).map(([v,n])=>html`<option value=${v} ?selected=${s.mode===v} ?disabled=${v==='music'&&!this.state.available.some(g=>g.startsWith('music-'))}>${n}</option>`)}</select></label>
+      <label>Wertung <select @change=${(e:Event)=>s.teams=(e.target as HTMLSelectElement).value}>${Object.entries({solo:'Jeder gegen jeden',fixed:'Feste Teams',rotate:'Wechselnde Teams'}).map(([v,n])=>html`<option value=${v} ?selected=${s.teams===v}>${n}</option>`)}</select></label>
+      ${s.mode==='free' ? this.gamePicker('start') : html`<button class="primary" ?disabled=${this.state.players.length<3 || !this.state.available.length} @click=${()=>{this.unlock();this.send('start',{...s});}}>Show starten <span>→</span></button>`}
+    </div>`;
+  }
+  private gamePicker(cmd: string) {
+    const options=this.state.available.filter(g=>g in games);
+    return html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();const d=new FormData(e.target as HTMLFormElement);this.send(cmd,{...this.settings,game:String(d.get('game'))});}}><label>Spiel <select name="game">${options.map(g=>html`<option value=${g}>${games[g][0]}</option>`)}</select></label><button class="primary" ?disabled=${!options.length || this.state.players.length<3}>${cmd==='start'?'Show starten':'Nächste Runde'}</button></form>`;
+  }
+  private musicSettings() {
+    const tracks = this.music?.tracks ?? [];
+    const categories = musicCategories.filter(category => tracks.some(track => matchesMusicCategory(track, category)));
+    return html`<details class="tv-tools">
+      <summary>Ton und eigene Musik</summary>
+      <button @click=${() => { this.unlock(); this.voice = true; this.sound?.speak('Willkommen bei SIXPACK!'); }}>
+        Ton und Moderation aktivieren
+      </button>
+      <label>Audiodateien auf diesem TV auswählen
+        <input type="file" accept="audio/*,.mp3,.ogg,.flac,.m4a,.wav" multiple
+          @click=${() => this.unlock()} @change=${(event: Event) => this.importMusic(event)}>
+      </label>
+      ${tracks.length ? html`
+        <label>Musikkategorie
+          <select .value=${this.musicCategory} @change=${(event: Event) => {
+            this.musicCategory = (event.target as HTMLSelectElement).value;
+            this.refreshAvailable();
+            this.publish();
+          }}>
+            <option value="">Alle Titel</option>
+            ${categories.map(category => html`<option value=${category}>${category}</option>`)}
+          </select>
+        </label>
+        <details><summary>${tracks.length} Titel bearbeiten</summary>
+          ${tracks.map(track => html`<details>
+            <summary>${track.title} · ${track.artist || 'Unbekannt'}</summary>
+            ${(['title', 'artist', 'genre', 'year'] as const).map(field => html`
+              <label>${{title: 'Titel', artist: 'Interpret', genre: 'Genre', year: 'Erscheinungsjahr'}[field]}
+                <input type=${field === 'year' ? 'number' : 'text'} min="1800" max="2099"
+                  .value=${String(track[field] ?? '')} @change=${(event: Event) => {
+                    const input = event.target as HTMLInputElement;
+                    if (!input.reportValidity()) return;
+                    const value = input.value.trim();
+                    this.music?.update(track.id, field === 'year'
+                      ? {year: value ? Number(value) : undefined}
+                      : {[field]: value});
+                    const selected = this.musicCategory;
+                    if (selected && !this.music?.tracks.some(item => matchesMusicCategory(item, selected))) {
+                      this.musicCategory = '';
+                    }
+                    this.refreshAvailable();
+                    this.publish();
+                  }}>
+              </label>`)}
+          </details>`)}
+        </details>` : nothing}
+      ${this.musicLog ? html`<p role="status">${this.musicLog}</p>` : nothing}
+    </details>`;
+  }
+  private async importMusic(event: Event) {
+    if (!this.music) return;
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    if (!files.length) return;
+    input.value = '';
+    this.musicLog = 'Metadaten werden gelesen …';
+    this.requestUpdate();
+    const result = await this.music.importFiles(files);
+    this.musicLog = `${result.added} Titel geladen, ${result.skipped} übersprungen.`;
+    this.refreshAvailable();
+    this.publish();
+  }
+  private tvView() {
+    const s=this.state,c=s.card;
+    const remaining=Math.max(0,Math.ceil((s.until-Date.now())/1000));
+    const input=games[c?.game || '']?.[1];
+    if (this.keyRequired) return html`<main class="phone">${this.header()}<h1>Show öffnen.</h1>
+      <p>Der Veranstalterschlüssel öffnet den TV-Raum. Die Gäste treten danach per QR-Code bei.</p>
+      <form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.organizerKey=String(new FormData(e.target as HTMLFormElement).get('organizer')).trim().toLowerCase();this.message='Verbindung wird aufgebaut …';this.unlock();this.openSession();this.requestUpdate();}}>
+        <label>Veranstalterschlüssel <input type="password" name="organizer" pattern="[A-Fa-f0-9]{64}" required autocomplete="off"></label>
+        <button class="primary">Raum öffnen</button><p role="status">${this.message}</p>
+      </form></main>`;
+    return html`<main class="stage ${this.bots ? 'sim-stage' : ''}">${this.header()}
+    ${s.phase==='lobby' ? html`<div class="lobby">
+      <section><span class="kicker"><i></i> DIE SHOW BEGINNT GLEICH</span><h1>Rein in<br> die <em>Runde.</em></h1><p>Scanne den QR-Code mit deinem Smartphone.</p><div class="roster">${s.players.map(p=>this.badge(p))}</div><p class="muted">${s.players.length} von 12 Plätzen · mindestens 3 Spieler</p>
+        ${this.bots ? this.settingsForm() : html`<p class="muted">${s.lead?'Die Spielleitung startet die Show am Smartphone.':'Die erste Person übernimmt die Spielleitung.'}</p>`}
+        ${this.message ? html`<p role="status">${this.message}</p>`:nothing}
+      </section><aside class="join-panel">${this.qr?html`<img width="220" height="220" alt="QR-Code zum Beitreten" src=${this.qr}>`:nothing}
+      <strong>${this.code}</strong><a href=${urlFor('join',this.code)} target="_blank" rel="noopener">Beitrittslink</a></aside></div>
+      ${this.musicSettings()}
+    ` : s.phase==='final' ? this.podium() : html`
+    <section class="question"><div class="roundhead"><span class="kicker">RUNDE ${String(s.round).padStart(2,'0')} · ${games[c?.game || '']?.[0]}</span><b class="timer" aria-label="Sekunden verbleibend">${remaining}</b></div>
+    ${s.phase==='ready' ? html`<h1>${games[c?.game || '']?.[0]}</h1><p>${games[c?.game || '']?.[2]}</p>` :
+      s.phase==='reveal' ? html`<span class="kicker">AUFLÖSUNG</span><h1>${s.reveal?.answer || 'Eure Ergebnisse'}</h1><p>${s.reveal?.explanation}</p><div class="options">${s.players.filter(p=>s.reveal?.responses[p.id] || s.reveal?.awards[p.id]).map(p=>html`<div><b>${p.avatar} ${p.name}</b> ${s.reveal?.responses[p.id]} <strong>${s.reveal?.awards[p.id] ? (s.reveal.awards[p.id]>0?'+':'')+s.reveal.awards[p.id]:''}</strong></div>`)}</div>` :
+      html`<h1 class=${c?.game==='stroop'?'pink':''}>${s.phase==='vote'?'Stimmt jetzt ab':input==='reflex'?(Date.now()>=s.starts?'LOS!':'Warten …'):input==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':c?.prompt}</h1>
+      ${c?.game==='image' ? html`<canvas class="pixel" width="224" height="224" aria-label="Verpixeltes Rätselbild"></canvas>`:nothing}
+      ${s.actor && input==='stage' ? html`<p>${s.players.find(p=>p.id===s.actor)?.name} ist dran. Der Begriff steht auf dem Smartphone.</p>`:nothing}
+      <div class="options">${(s.phase==='vote'?s.choices:c?.options || []).map((opt,i)=>html`<div><b>${String.fromCharCode(65+i)}</b> ${opt}</div>`)}</div><p class="muted">${s.submitted.length} / ${s.players.length} Antworten</p>
+      ${c?.game.startsWith('music-') && this.musicLog ? html`<p role="status">${this.musicLog}</p>` : nothing}`}
+    <div class="roster standings">${[...s.players].sort((a,b)=>b.points-a.points).map(p=>this.badge(p,true))}</div>
+    ${s.teams==='solo'?nothing:html`<p class="muted">Team Neon ${s.teamPoints?.[0] || 0} · Team Orbit ${s.teamPoints?.[1] || 0}</p>`}
+    ${this.bots && s.phase==='reveal' ? html`<div class="actions">${s.mode==='free'?this.gamePicker('next'):html`<button @click=${()=>this.send('next')}>Weiter</button>`}<button @click=${()=>this.send('finish')}>Finale anzeigen</button></div>`:nothing}
+    </section>`}
+    ${this.bots ? html`<details class="sim-phones" open><summary>Sechs Smartphone-Ansichten · Bots</summary><div class="phone-grid">${s.players.map(p=>html`<div class="mini-phone">${this.badge(p,true)}<strong>${s.phase==='lobby'?'Im Raum':s.phase==='ready'?'Bereit':s.phase==='final'?'Show beendet':s.submitted.includes(p.id)?'Antwort gespeichert':games[s.card?.game||'']?.[0]}</strong><small>${s.lead===p.id?'Spielleitung':'Spieler'}${s.phase==='play'?' · '+remaining+' s':''}</small>
+      ${s.phase==='play'&&!s.submitted.includes(p.id) ? html`<small>${s.card?.game==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':s.card?.prompt}</small>
+      ${s.card?.options?.map(opt=>html`<span class="mini-option">${opt}</span>`) || nothing}`:nothing}
+      ${s.phase==='reveal'?html`<small>${s.reveal?.awards[p.id]||0} Punkte in dieser Runde</small>`:nothing}</div>`)}</div></details>`:nothing}
+    </main>`;
+  }
+  private favorites() {
+    const votes=new Map<string,number>();
+    for (const p of this.state.players) if (p.favorite) votes.set(p.favorite,(votes.get(p.favorite) || 0)+1);
+    const highest=Math.max(0,...votes.values());
+    return [...votes].filter(([,n])=>n===highest).map(([game])=>games[game]?.[0]).filter(Boolean).join(' · ');
+  }
+  private podium() {
+    const ranked=[...this.state.players].sort((a,b)=>b.points-a.points);
+    const top=ranked.filter(p=>p.points===ranked[0]?.points);
+    return html`<section class="question podium"><div aria-hidden="true" class="confetti">${Array.from({length:36},(_,i)=>html`<i style="--x:${i*37%100}%;--delay:${i%9*.23}s;--color:${colors[i%colors.length]}"></i>`)}</div><span class="kicker">SIEGEREHRUNG</span><h1>${top.map(p=>p.name).join(' & ')}</h1><p>${ranked[0]?.points || 0} Punkte · ${this.state.round} Runden</p><div class="roster">${ranked.map(p=>this.badge(p,true))}</div>
+    ${this.state.teams!=='solo'?html`<p>Team Neon ${this.state.teamPoints?.[0] || 0} · Team Orbit ${this.state.teamPoints?.[1] || 0}</p>`:nothing}
+    ${this.favorites()?html`<p>Lieblingsspiele · ${this.favorites()}</p>`:nothing}
+    ${this.bots?html`<button @click=${()=>this.send('replay')}>Neue Show</button>`:nothing}</section>`;
+  }
+  private profile() {
+    return html`<form class="profile" @submit=${(e:SubmitEvent)=>{e.preventDefault();if(!this.name.trim())return;this.wantsJoin=true;this.message='';localStorage.setItem('six-profile',JSON.stringify({name:this.name,avatar:this.avatar,color:this.color}));sessionStorage.setItem('six-joined-'+this.code,'1');this.hello();this.requestUpdate();}}>
+      <span class="kicker">RAUM ${this.code}</span><h1>Du bist dran.</h1>
+      <label>Dein Name <input required maxlength="24" autocomplete="nickname" .value=${this.name} @input=${(e:Event)=>this.name=(e.target as HTMLInputElement).value} placeholder="z. B. Toni"></label>
+      <fieldset><legend>Avatar</legend><div class="chips">${avatars.map(a=>html`<button type="button" aria-pressed=${String(this.avatar===a)} @click=${()=>{this.avatar=a;this.requestUpdate();}}>${a}</button>`)}</div></fieldset>
+      <fieldset><legend>Farbe</legend><div class="chips">${colors.map((c,i)=>html`<button type="button" class="swatch" aria-label=${['Rosa','Lila','Mint','Gelb','Blau','Koralle'][i]} aria-pressed=${String(this.color===c)} style="--swatch:${c}" @click=${()=>{this.color=c;this.requestUpdate();}}></button>`)}</div></fieldset>
+      <button class="primary">Raum beitreten <span>→</span></button>
+      <p role="status">${this.message || (this.wantsJoin?'Warte auf den Fernseher …':'')}</p></form>`;
+  }
+  private personalForm() {
+    return html`<details class="personal"><summary>Persönliche Runden vorbereiten</summary>
+      <form @submit=${(e:SubmitEvent)=>{e.preventDefault();const form=e.target as HTMLFormElement;this.send('personal',Object.fromEntries(new FormData(form)));const status=form.querySelector('output');if(status)status.textContent='Eingaben an den Raum gesendet.';}}>
+        <label>Ein lustiger Satz von dir <input name="quote" maxlength="120" placeholder="Optional für „Wer hat das gesagt?“"></label>
+        <label>Erste Wahrheit <input name="truth1" maxlength="120"></label>
+        <label>Zweite Wahrheit <input name="truth2" maxlength="120"></label>
+        <label>Eine glaubwürdige Lüge <input name="lie" maxlength="120"></label>
+        <button>Beiträge speichern</button><output role="status"></output>
+      </form></details>`;
+  }
+  private phoneView() {
+    const s=this.state,p=s.players.find(p=>p.id===this.playerId);
+    const c=s.card,input=games[c?.game||'']?.[1],lead=s.lead===this.playerId;
+    if (!p) return html`<main class="phone">${this.header()}${this.profile()}</main>`;
+    return html`<main class="phone">${this.header()}<div class="playerline">${this.badge(p,true)}${lead?html`<span class="kicker">SPIELLEITUNG</span>`:nothing}</div>
+    ${!this.connected?html`<p role="status">Verbindung unterbrochen. Der Raum wird erneut verbunden.</p>`:nothing}
+    ${s.phase==='lobby' ? html`<h1>In der Runde.</h1><p>${s.players.length} von 12 Plätzen besetzt.</p><div class="roster">${s.players.map(p=>this.badge(p))}</div>${lead?this.settingsForm():html`<p>Die Spielleitung startet gleich.</p>`}${this.personalForm()}`:
+    s.phase==='final' ? html`<h1>Show vorbei!</h1><p>Du hast ${p.points} Punkte gesammelt.</p>${p.favorite ? html`<p>Deine Stimme ist gespeichert.</p>` : html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.send('favorite',{value:new FormData(e.target as HTMLFormElement).get('favorite')});}}><label>Lieblingsspiel <select name="favorite">${s.available.map(g=>html`<option value=${g}>${games[g]?.[0]}</option>`)}</select></label><button>Abstimmen</button></form>`}${lead?html`<button @click=${()=>this.send('replay')}>Neue Show</button>`:nothing}`:
+    html`<div class="roundhead"><span class="kicker">RUNDE ${s.round} · ${games[c?.game||'']?.[0]}</span><b class="timer">${Math.max(0,Math.ceil((s.until-Date.now())/1000))}</b></div>
+    ${s.phase==='ready'?html`<h1>Mach dich bereit.</h1><p>${games[c?.game||'']?.[2]}</p>`:
+    s.phase==='reveal'?html`<h1>${s.reveal?.answer || 'Ausgewertet'}</h1><p>${s.reveal?.explanation}</p><p>${s.reveal?.awards[this.playerId] || 0} Punkte in dieser Runde</p>
+      ${lead?html`<div class="setup">${s.mode==='free'?this.gamePicker('next'):html`<button class="primary" @click=${()=>this.send('next')}>Nächste Runde</button>`}<button @click=${()=>this.send('finish')}>Show beenden</button></div>`:nothing}`:
+    html`<h1 class=${c?.game==='stroop'?'pink':''}>${s.phase==='vote'?'Deine Stimme':input==='reflex'?(Date.now()>=s.starts?'LOS!':'Warten …'):input==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':c?.prompt}</h1>
+    ${this.privateWord?html`<aside class="secret"><span class="kicker">NUR FÜR DICH</span><strong>${this.privateWord}</strong></aside>`:nothing}
+    ${s.submitted.includes(this.playerId)?html`<p class="done">✓ Eingabe gespeichert</p>`:this.inputView(input)}
+    ${p.joker && !s.submitted.includes(this.playerId) && input!=='stage' ? html`<label class="joker"><input type="checkbox" .checked=${this.boost} @change=${(e:Event)=>this.boost=(e.target as HTMLInputElement).checked}> Joker einsetzen · doppelte positive Punkte</label>`:nothing}
+    ${lead&&input==='stage'?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.send('judge',{value:new FormData(e.target as HTMLFormElement).get('player')});}}><label>Wer hat richtig geraten? <select name="player"><option value="">Niemand</option>${s.players.map(p=>html`<option value=${p.id}>${p.name}</option>`)}</select></label><button>Runde werten</button></form>`:nothing}`}`}
+    </main>`;
+  }
+  private inputView(input?: string) {
+    const s=this.state,c=s.card;
+    const answer=(value:string)=>this.send('answer',{value,boost:this.boost,stake:this.stake});
+    const buttons=(options:string[],values?:string[])=>html`<div class="answerlist">${options.map((opt,i)=>html`<button ?disabled=${s.phase==='vote' && this.ownBallot===i} @click=${()=>answer(values?.[i] ?? String(i))}>${opt}</button>`)}</div>`;
+    if (s.phase==='vote') return buttons(s.choices);
+    if (input==='person') return buttons(s.players.map(p=>p.avatar+' '+p.name),s.players.map(p=>p.id));
+    if (input==='choice' && c?.game==='risk') {
+      const points=s.players.find(p=>p.id===this.playerId)?.points || 0;
+      return html`<label>Einsatz <select @change=${(e:Event)=>{this.stake=Number((e.target as HTMLSelectElement).value);}}>${[25,50,100].map(n=>html`<option value=${n} ?disabled=${points<n && n!==25}>${Math.min(n,points)} Punkte</option>`)}</select></label>${buttons(c.options || [])}`;
+    }
+    if (input==='choice') return buttons(c?.options || []);
+    if (input==='sort') return html`<div class="answerlist">${c?.options?.map((opt,i)=>html`<button ?disabled=${this.selected.includes(i)} @click=${()=>{this.selected.push(i);this.requestUpdate();}}>${this.selected.includes(i)?(this.selected.indexOf(i)+1)+'. ':''}${opt}</button>`)}<button @click=${()=>{this.selected=[];this.requestUpdate();}}>Reihenfolge zurücksetzen</button><button class="primary" ?disabled=${this.selected.length!==c?.options?.length} @click=${()=>answer(this.selected.join(','))}>Einreichen</button></div>`;
+    if (input==='stage') return html`<p>Spielt diese Runde laut im Raum. Die Spielleitung wertet sie am Handy.</p>`;
+    if (input==='reflex') return html`<button class="primary buzz" @click=${()=>answer('go')}>BUZZ!</button>`;
+    if (input==='stop') return html`<button class="primary buzz" @click=${()=>{if(this.stopAt)answer(String(Math.round(performance.now()-this.stopAt)));else {this.stopAt=performance.now();this.requestUpdate();}}}>${this.stopAt?'STOPP':'START'}</button>`;
+    return html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();answer(String(new FormData(e.target as HTMLFormElement).get('response')));}}><label>${input==='number'?'Deine Schätzung':'Deine Antwort'} <input name="response" required maxlength="180" type=${input==='number'?'number':'text'} step="any" inputmode=${input==='number'?'decimal':input==='memory'?'numeric':'text'} autocomplete="off"></label><button class="primary">Einreichen</button></form>`;
+  }
+  protected updated() {
+    const canvas=this.querySelector<HTMLCanvasElement>('canvas.pixel');
+    const symbol=this.current?.image;
+    if (!canvas || !symbol) return;
+    const context=canvas.getContext('2d');
+    if (!context) return;
+    const remaining=Math.max(0,Math.ceil((this.state.until-Date.now())/1000));
+    const size=Math.round(Math.max(8,112*Math.pow(1-Math.min(1,remaining/(this.current?.duration || 40)),3)));
+    const thumbnail=document.createElement('canvas');
+    thumbnail.width=size;thumbnail.height=size;
+    const small=thumbnail.getContext('2d');
+    if (!small) return;
+    small.font=Math.round(size*.76)+'px system-ui, sans-serif';
+    small.textAlign='center';small.textBaseline='middle';
+    small.fillText(symbol,size*.5,size*.55,size*.95);
+    context.clearRect(0,0,canvas.width,canvas.height);
+    context.imageSmoothingEnabled=false;
+    context.drawImage(thumbnail,0,0,canvas.width,canvas.height);
+  }
+  render() { return this.tv ? this.tvView() : this.screen==='phone' ? this.phoneView() : this.home(); }
+}
+customElements.define('sixpack-app',Sixpack);
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+}

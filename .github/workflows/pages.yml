@@ -53,6 +53,25 @@ jobs:
         env:
           BROCHURE_OCR_PREVIOUS_URL: https://ts20190-dev.github.io/wochenkorb/brochure-ocr.json
         run: node scripts/index-brochures.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: sixpack/package-lock.json
+      - name: Build SIXPACK
+        working-directory: sixpack
+        env:
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLIC_KEY }}
+        run: |
+          test -n "$VITE_SUPABASE_URL"
+          test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
+          npm ci
+          npm run build
+      - name: Add SIXPACK to Pages artifact
+        run: |
+          mkdir -p dist/sixpack
+          cp -a sixpack/dist/. dist/sixpack/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

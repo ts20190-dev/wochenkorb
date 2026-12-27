@@ -1,0 +1,25 @@
+# Projektstand
+
+SIXPACK liegt als Lit/Vite-PWA mit deutschem TV- und Smartphone-Interface vor. Der produktive Browser-Build und die persönliche Cloud-Vorschau sind verfügbar. Die Cloud-Vorschau enthält den Simulator mit sechs Bots.
+
+## Implementiert
+
+- TV-Raum mit QR-Beitritt, Spielerprofil, Farben und Avataren. Die erste beigetretene Person leitet und spielt mit.
+- 30-, 60-, 90- und 120-Minuten-Shows, freie Auswahl, Musik, Nostalgie, Familie und Party ab 18. Einzelwertung sowie feste und wechselnde Teams.
+- Quiz, Reihenfolge, Schätzung, Bildmotiv, Abstimmungen, Bluff, persönliche Beiträge, geheime Hinweise, Reaktion, Gedächtnis, mündliche Bühnenrunden und Musikspiele. Zeichnen verwendet Papier, während die App Begriffe zuweist und Punkte verwaltet.
+- Spielzeit, Joker, Risiko-Einsatz, adaptive Quizdauer, Finale, lokaler Ergebnisverlauf, Favoritenwahl und optionale Sprachausgabe.
+- Import eigener Audiodateien am TV, automatische Metadaten, Kategorien und Korrekturmöglichkeit.
+- Supabase-Migrationen, privater Katalog, Realtime-Hinweise mit REST-Synchronisierung und GitHub-Actions-Workflows für Pages und Wikidata.
+
+## Bereitstellung
+
+SIXPACK wird im Wochenkorb-Repository unter `sixpack/` gemeinsam mit der bestehenden Pages-Seite gebaut. Die vorgesehene URL ist [SIXPACK](https://ts20190-dev.github.io/wochenkorb/sixpack/). Beide Apps nutzen dasselbe Supabase-Projekt. SIXPACK verwendet ein eigenes privates Datenbankschema und eigene RPC-Namen.
+
+
+## Inhalt und Prüfung
+
+- 32 definierte Spielvarianten. Persönliche Spielrunden benötigen Beiträge aus dem Raum. Musikrunden benötigen lokale Audiodateien mit den passenden Metadaten.
+- 598 Produktionskarten im getrennten Privatpaket, darunter 123 Wissensfragen inklusive 65 Musikfragen, 35 Schätzfragen, 44 Film- und Nostalgiefragen sowie 180 Begriffe. Die gewünschten Ausbauzahlen wurden noch nicht erreicht.
+- Der Produktionsbuild und die Katalogprüfung waren erfolgreich. Chromium spielte eine vollständige 120-Minuten-Simulation mit beschleunigter Uhr durch. Ein separater Test mit sechs Smartphone-Seiten prüfte QR-Raum, Wiederbeitritt, Privatnachrichten, Joker, Auswertung und Finale. Der Dateiimport mit echter Audio-Wiedergabe wurde ebenfalls in Chromium geprüft.
+- Die SQL-Berechtigungstests und die Mehrspieler-Synchronisierung wurden lokal mit PGlite geprüft. Die Supabase-WebSocket-Verbindung auf einem bereitgestellten Projekt und Amazon Fire TV Silk stehen zur Abnahme aus.
+- Der Wikidata-Import wurde mit einem simulierten HTTP-Datensatz getestet. Ein Live-Lauf war in der Entwicklungsumgebung netzwerkseitig gesperrt.

@@ -1,0 +1,47 @@
+# SIXPACK
+
+SIXPACK ist eine deutschsprachige Partyspielshow für drei bis zwölf Personen. Der Fernseher zeigt die Fragen, Auflösungen und Punkte. Die erste Person im Raum übernimmt die Spielleitung am Smartphone und spielt mit.
+
+## Betrieb im Wochenkorb-Repository
+
+Der Pages-Workflow im Repository-Root erstellt beide Apps und liefert SIXPACK im Pfad [`/wochenkorb/sixpack/`](https://ts20190-dev.github.io/wochenkorb/sixpack/) aus. Die vorhandenen Pages-Variablen `SUPABASE_URL` und `SUPABASE_PUBLIC_KEY` konfigurieren beide Apps. Der SIXPACK-Katalog und die Veranstalterzugänge liegen im privaten Supabase-Schema.
+
+Das folgende lokale Setup und die Schritte für ein eigenständiges Deployment funktionieren aus diesem Ordner.
+
+## Lokal ausprobieren
+
+Node.js 24 und npm installieren, dann im Projektverzeichnis ausführen.
+
+```sh
+npm ci
+npm run dev
+```
+
+Auf der Startseite **Simulator starten** wählen. Der Simulator zeigt den TV und die sechs Bot-Controller gleichzeitig. Für einen Test mit echten Controllern im selben Browserkontext den Beitrittslink eines SIM-Raums in separaten Tabs öffnen. SIM-Räume verwenden Browser-Nachrichtenkanäle und verbinden keine unterschiedlichen Geräte.
+
+```sh
+npm run build
+npx playwright install chromium
+npm test
+```
+
+## Eigenen Spielabend veröffentlichen
+
+1. Ein kostenloses Supabase-Projekt für SIXPACK anlegen. Den SQL-Inhalt der Dateien in [supabase/migrations](supabase/migrations) in aufsteigender Reihenfolge im SQL Editor ausführen. Die Data API lässt `public` als exponiertes Schema konfiguriert. Für Spieler ist keine Supabase-Auth-Anmeldung erforderlich.
+2. Den privaten Fragenkatalog importieren. Dazu die mitgelieferte `supabase/seed.sql` im SQL Editor ausführen. Die Produktionsantworten gehören weder in ein öffentliches Repository noch in das Frontend-Bundle. Der Simulator enthält einen separaten öffentlich sichtbaren Übungssatz.
+3. Lokal `node scripts/organizer-key.mjs` ausführen. Den Veranstalterschlüssel privat speichern und nur den SQL-Befehl mit dem Digest im Supabase SQL Editor ausführen. Bei Bedarf einen weiteren Schlüssel für einen zweiten TV anlegen. Den Schlüssel einmal am TV eingeben, wenn ein neuer Raum erstellt wird.
+4. Den Quellcode in ein öffentliches GitHub-Repository übertragen. Unter **Settings → Pages → Source** den Eintrag **GitHub Actions** wählen. Unter **Settings → Secrets and variables → Actions → Variables** die Variablen `VITE_SUPABASE_URL` und `VITE_SUPABASE_PUBLISHABLE_KEY` hinterlegen. Beide sind öffentliche Client-Konfiguration. Der Supabase-Adminschlüssel und der Veranstalterschlüssel gehören ausschließlich in private Verwaltung.
+5. Den Workflow **GitHub Pages** auf `main` ausführen oder einen Commit auf `main` pushen. Die öffentliche URL steht nach dem Deployment beim Environment **github-pages**.
+6. Die URL im Silk Browser öffnen. **Spielraum erstellen** wählen, Veranstalterschlüssel eingeben, optional Ton aktivieren und eigene Audiodateien importieren. Gäste scannen den QR-Code. Die Spielleitung wählt Modus, Dauer und Wertung.
+
+Für den wöchentlichen Wikidata-Import kann das Actions-Secret `SIXPACK_DATABASE_URL` mit dem Supabase-Session-Pooler und einem dedizierten Importkonto hinterlegt werden. Dem Konto nur `USAGE` auf `sixpack_private` sowie `SELECT`, `INSERT` und `UPDATE` auf `sixpack_private.catalog` geben. Falls die Migration RLS für den Katalog aktiviert, zusätzlich eine Richtlinie ausschließlich für diese Importrolle anlegen. Der Workflow aktualisiert den privaten Katalog aus den verfügbaren Wikidata-Fakten. Vor dem Spieleabend empfiehlt sich ein echter TV-Test, insbesondere für Audio und Sprachausgabe.
+
+## Betrieb und Daten
+
+- Die TV-Sitzung verwaltet Spielablauf und Punkte. Das TV-Tab während der Show offen lassen. Die Smartphone-Tabs verbinden sich bei einem Netzabbruch neu. Zum Wiederbeitritt denselben Smartphone-Tab verwenden.
+- Supabase speichert den letzten öffentlichen Raumzustand und zustellbare Paketdaten. Realtime signalisiert Änderungen, REST übernimmt die Synchronisierung und springt bei einer gestörten WebSocket-Verbindung ein. Die TV-Sitzung läuft beim Neuladen im selben Tab weiter. Dateien aus der privaten Musikbibliothek müssen nach einem TV-Reload erneut geladen werden.
+- Eingaben und geheime Rollen werden erst im vorgesehenen Spielschritt freigegeben. Der Antwortkatalog ist an einen autorisierten TV-Raum gebunden. Wer den veranstaltenden Browser kontrolliert, kann dessen privaten Spielzustand einsehen.
+- Frühere Ergebnisse bleiben lokal am TV gespeichert. Die PWA hält die Oberfläche für den Offline-Aufruf bereit. Ein laufender Geräte-übergreifender Raum benötigt Internetzugang.
+- Musikformate und Anbietergrenzen stehen in [MUSIC.md](docs/MUSIC.md). Tests zu Datenbank-Berechtigungen liegen unter [supabase/tests](supabase/tests).
+
+Den bestätigten Stand und offene Anforderungen enthalten [PROJECT_STATUS.md](PROJECT_STATUS.md) und [TODO.md](TODO.md).
