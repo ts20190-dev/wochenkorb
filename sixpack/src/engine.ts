@@ -8,6 +8,7 @@ export interface Card {
   adult?: boolean;
   duration?: number;
   image?: string;
+  ink?: string;
 }
 export interface Player {
   id: string;
@@ -35,7 +36,7 @@ export const games: Record<string, [string, Input, string]> = {
   personal: ['Wie gut kennt ihr euch?', 'person', 'Überlegt, wer aus eurer Runde am besten passt.'],
   majority: ['Mehrheit gewinnt', 'choice', 'Punkte gibt es für die beliebteste Antwort.'],
   dilemma: ['Entscheide dich', 'choice', 'Trefft eure Wahl. Danach wird diskutiert.'],
-  funny: ['Lachflash', 'text', 'Schreibt eine Pointe. Danach stimmt ihr über die Antworten ab.'],
+  funny: ['Beste Pointe', 'text', 'Schreibt eine kurze Pointe. Danach stimmt ihr ohne Namen über die Antworten ab.'],
   bluff: ['Bluff!', 'text', 'Erfindet eine glaubwürdige Antwort. Danach sucht ihr die echte.'],
   quote: ['Wer hat das gesagt?', 'person', 'Findet heraus, von wem der eingeblendete Satz stammt.'],
   truths: ['Zwei Wahrheiten, eine Lüge', 'choice', 'Zwei Aussagen stimmen, eine ist erfunden. Findet die Lüge.'],
@@ -100,11 +101,16 @@ export function tally(card: Card, entries: Record<string, Entry>, starts: number
     return [id, points * (entry.boost && points > 0 ? 2 : 1)];
   }));
 }
-export function runtimeCards(): Card[] {
+export function runtimeCards(round=0): Card[] {
+  const options=['Blau','Rosa','Grün','Gelb'];
+  const inks=['#5bcaff','#ff77c8','#58e8c1','#ffce67'];
+  const ink=Math.floor(Math.random()*options.length);
+  const word=options[(ink+1+Math.floor(Math.random()*3))%options.length];
+  const sequence=String(Math.floor(1000000+Math.random()*9000000));
   return [
-    {id:'reflex',game:'reflex',prompt:'Wartet auf das Startsignal.',duration:15},
-    {id:'stop',game:'stop',prompt:'Stoppt bei genau zehn Sekunden.',answer:10000,duration:25},
-    {id:'stroop',game:'stroop',prompt:'BLAU',options:['Blau','Rosa','Grün','Gelb'],answer:1,duration:12},
-    {id:'memory',game:'memory',prompt:String(Math.floor(1000000+Math.random()*9000000)),answer:'',duration:18},
-  ].map(card => card.game === 'memory' ? {...card,answer:card.prompt} : card);
+    {id:'reflex-'+round,game:'reflex',prompt:'Wartet auf das Startsignal.',duration:15},
+    {id:'stop-'+round,game:'stop',prompt:'Stoppt bei genau zehn Sekunden.',answer:10000,duration:25},
+    {id:'stroop-'+round,game:'stroop',prompt:word.toUpperCase(),options,ink:inks[ink],answer:ink,duration:12},
+    {id:'memory-'+round,game:'memory',prompt:sequence,answer:sequence,duration:18},
+  ];
 }

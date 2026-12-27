@@ -35,11 +35,15 @@ test('six bots play a complete two-hour show', async ({ page }, testInfo) => {
 
   const phases = new Set<string>();
   const games = new Set<string>();
+  const firstRounds = new Map<number,string>();
   let snapshot = started;
   for (let step = 0; step < 1400 && snapshot.state.phase !== 'final'; step++) {
     const { state, now } = snapshot;
     phases.add(state.phase);
-    if (state.card) games.add(state.card.game);
+    if (state.card) {
+      games.add(state.card.game);
+      firstRounds.set(state.round,state.card.game);
+    }
     const target = state.phase === 'play' && state.submitted.length === 0
       ? Math.min(state.until, Math.max(state.starts + 1250, now + 1300))
       : state.until;
@@ -48,7 +52,11 @@ test('six bots play a complete two-hour show', async ({ page }, testInfo) => {
   }
 
   expect(phases).toEqual(new Set(['ready', 'play', 'vote', 'reveal']));
-  expect(games.size).toBeGreaterThanOrEqual(20);
+  expect(firstRounds.get(1)).toBe('likely');
+  expect(['funny','bluff']).toContain(firstRounds.get(2));
+  expect(['charades','draw','taboo','mission']).toContain(firstRounds.get(3));
+  expect(games.size).toBeGreaterThanOrEqual(12);
+  expect([...games].filter(game=>['quiz','estimate','film','nostalgia','timeline','risk','boolean','higher','image'].includes(game))).toEqual([]);
   expect(snapshot.now).toBeGreaterThanOrEqual(started.state.showUntil);
   expect(snapshot.now - started.state.showUntil).toBeLessThan(90_000);
   expect(snapshot.state.round).toBeGreaterThan(40);
