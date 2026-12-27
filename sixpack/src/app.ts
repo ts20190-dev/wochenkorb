@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'lit';
 import QRCode from 'qrcode';
-import { avatars, colors, games, runtimeCards, tally, type Card, type Entry, type GameState, type Player } from './engine';
+import { avatars, colors, games, runtimeCards, tally, timelineSlots, type Card, type Entry, type GameState, type Player } from './engine';
 import { demo } from './demo';
 import { connect, fetchCatalog } from './transport';
 import { LocalMusicProvider, matchesMusicCategory, musicCategories } from './music';
@@ -63,7 +63,7 @@ class Sixpack extends LitElement {
   private musicCategory = '';
   private trackIds: string[] = [];
   private message = '';
-  private settings = { duration:120, mode:'mix', teams:'solo' };
+  private settings = { duration:120, mode:'', teams:'solo' };
   private voice = false;
   private lastHello = 0;
   private lastBotKey = '';
@@ -138,6 +138,8 @@ class Sixpack extends LitElement {
     const years = new Set(tracks.flatMap(track => track.year === undefined ? [] : [track.year]));
     if (tracks.length) this.state.available.push('music-buzz');
     if (tracks.some(track => track.artist)) this.state.available.push('music-title');
+    this.state.musicCount=tracks.filter(track=>track.year!==undefined).length;
+    if (this.state.musicCount >= (this.state.timeline?.length ? 1 : 2)) this.state.available.push('music-line');
     if (years.size) this.state.available.push('music-year');
     if (years.size >= 2) this.state.available.push('music-earlier');
     if (years.size >= 3) this.state.available.push('music-order');
@@ -255,8 +257,15 @@ class Sixpack extends LitElement {
       return;
     }
     if (id!==this.state.lead) return;
+    if (cmd==='repeat-clip' && this.state.phase==='play' && m.round===this.state.round && this.state.replayClip && this.current?.game==='music-line') {
+      this.state.replayClip=false;
+      this.state.until=Math.max(this.state.until,Date.now()+20000);
+      this.playTracks(this.current);
+      this.publish();return;
+    }
     if (cmd==='start' && this.state.phase==='lobby' && this.state.players.length>=3 && this.state.available.length) {
       this.state.duration=[30,60,90,120].includes(Number(m.duration)) ? Number(m.duration) : 120;
+      if (m.mode==='music' && !this.state.available.includes('music-line')) return;
       this.state.mode=['mix','free','music','nostalgia','adult','family','trivia'].includes(m.mode) ? m.mode : 'mix';
       this.state.teams=['fixed','rotate'].includes(m.teams) ? m.teams : 'solo';
       this.state.showUntil=Date.now()+this.state.duration*60000;
@@ -269,7 +278,7 @@ class Sixpack extends LitElement {
     if (cmd==='replay' && this.state.phase==='final') {
       const { players,lead,available }=this.state;
       this.state={...initial(),players:players.map(p=>({...p,points:0,joker:true,favorite:undefined})),lead,available};
-      this.used.clear(); this.publish();
+      this.used.clear();this.music?.resetHistory();this.refreshAvailable();this.publish();
     }
   }
   private next(preferred?: string) {
@@ -290,7 +299,7 @@ class Sixpack extends LitElement {
     const types=partyMode ? partyGames
       : s.mode==='nostalgia' ? ['nostalgia','film','timeline']
       : s.mode==='trivia' ? triviaGames
-      : s.mode==='music' ? partyGames : undefined;
+      : undefined;
     const pool=types ? eligible.filter(c=>types.includes(c.game) && (!partyMode || c.game!=='truths' || c.id.startsWith('truths-'))) : eligible;
     const fresh=pool.filter(c=>!this.used.has(c.id));
     const selectable=fresh.filter(c=>c.game!==this.current?.game);
@@ -300,9 +309,9 @@ class Sixpack extends LitElement {
     const adults=curated.filter(c=>c.adult);
     const opening=s.round===0 ? curated.filter(c=>c.game==='likely') : [];
     const requested=s.mode==='free' ? pool.filter(c=>c.game===preferred) : [];
-    const automaticMusic=s.mode==='music' && musicModes.length && s.round%4!==3;
-    const musicGame=s.mode==='free' && musicModes.includes(preferred || '') ? preferred : automaticMusic ? musicModes[s.round%musicModes.length] : '';
+    const musicGame=s.mode==='music' ? 'music-line' : s.mode==='free' && musicModes.includes(preferred || '') ? preferred : '';
     let card=musicGame ? this.pickMusic(musicGame) : undefined;
+    if (s.mode==='music' && !card) { this.finish(); return; }
     card ||= shuffle(requested.filter(c=>!this.used.has(c.id)))[0] || shuffle(requested)[0];
     if (!card && partyMode) {
       card=shuffle(s.mode==='adult' && adults.length ? adults : opening.length ? opening : curated)[0] || shuffle(byRound)[0];
@@ -312,18 +321,20 @@ class Sixpack extends LitElement {
     if (!card) { this.finish(); return; }
     this.current=card; this.used.add(card.id);
     this.entries={}; this.firstEntries={};this.voteAuthors=[];s.submitted=[];s.choices=[];
-    const {answer: _answer,explanation: _explanation,image: _image,...publicCard}=card;
+    const {answer: _answer,accepted: _accepted,track: _track,explanation: _explanation,image: _image,...publicCard}=card;
     const hidden=games[card.game][1]==='stage' || card.game==='undercover';
     s.card=hidden ? {...publicCard,prompt:games[card.game][0],options:undefined} : publicCard;
     this.hiddenActor=card.game==='undercover' ? shuffle(s.players)[0]?.id || '' : '';
     s.actor=games[card.game][1]==='stage' ? s.players[s.round%s.players.length]?.id : undefined;
     if (s.teams==='rotate' && s.round%3===0) shuffle(s.players).forEach((p,i)=>p.team=i%2);
+    s.replayClip=card.game==='music-line';
     s.round++; s.phase='ready'; s.until=Date.now()+3500; s.starts=0; s.reveal=undefined;
     this.sound?.effect('start'); if (this.voice) this.sound?.speak(games[card.game][0]+'. '+games[card.game][2]);
     this.publish();
   }
   private pickMusic(game: string): Card | undefined {
     if (!this.music) return;
+    if (game==='music-line') return this.pickTimelineTrack();
     const count = game === 'music-order' ? 3 : game === 'music-earlier' ? 2 : 1;
     const tracks = this.music.pick(count, this.musicCategory || undefined, track => {
       if (game === 'music-title') return Boolean(track.artist);
@@ -339,10 +350,27 @@ class Sixpack extends LitElement {
     const answer=game==='music-year' ? Number(tracks[0].year) : game==='music-order' ? order.join(',') : game==='music-earlier' ? order[0] : game==='music-buzz' ? tracks[0].title : tracks[0].title+' '+tracks[0].artist;
     return {id:'music-'+token(),game,prompt:games[game][2],options:count>1?tracks.map((_,i)=>'Hörprobe '+String.fromCharCode(65+i)):undefined,answer,explanation:label,duration:count>1?60:40};
   }
+  private pickTimelineTrack(): Card | undefined {
+    const timeline=this.state.timeline || [];
+    const picked=this.music?.pick(timeline.length ? 1 : 2,this.musicCategory || undefined,track=>track.year!==undefined);
+    if (!picked?.length) return;
+    const target=picked[picked.length-1];
+    if (!timeline.length) {
+      const anchor=picked[0];
+      timeline.push({year:Number(anchor.year),artist:anchor.artist,title:anchor.title});
+    }
+    this.state.timeline=timeline;
+    const track={year:Number(target.year),artist:target.artist,title:target.title};
+    const {options,accepted}=timelineSlots(timeline,track.year);
+    this.trackIds=[target.id];
+    this.musicLog='';
+    this.refreshAvailable();
+    return {id:'music-'+token(),game:'music-line',prompt:'Wo gehört der Song hin?',options,accepted,track,duration:42};
+  }
   private playTracks(card: Card) {
     this.trackIds.forEach((id,i)=>setTimeout(()=>{
       if (this.current?.id!==card.id || this.state.phase!=='play') return;
-      void this.music?.play(id, {start: 0, seconds: 10}).catch((error: Error) => {
+      void this.music?.play(id, {start: 0, seconds: card.game==='music-line' ? 18 : 10}).catch((error: Error) => {
         this.musicLog = error.message;
         this.requestUpdate();
       });
@@ -400,9 +428,12 @@ class Sixpack extends LitElement {
         if (s.teams!=='solo') s.teamPoints[p.team]=Math.max(0,s.teamPoints[p.team]+awards[p.id]);
       }
     }
+    if (c.track) {
+      this.state.timeline=[...(this.state.timeline || []),c.track].sort((a,b)=>a.year-b.year);
+    }
     const winningLines=s.phase==='vote' && c.game==='funny'
       ? s.choices.filter((_,i)=>this.voteAuthors[i] && (awards[this.voteAuthors[i]] || 0)>0) : [];
-    const answer=winningLines.length ? winningLines.map(line=>'„'+line+'“').join(' / ')
+    const answer=c.track ? c.track.title+' · '+c.track.year : winningLines.length ? winningLines.map(line=>'„'+line+'“').join(' / ')
       : games[c.game][1]==='stage' ? c.prompt
       : c.game==='undercover' ? s.players.find(p=>p.id===this.hiddenActor)?.name || ''
       : c.game==='quote' ? s.players.find(p=>p.id===c.answer)?.name || ''
@@ -411,7 +442,7 @@ class Sixpack extends LitElement {
       : c.game==='reflex' ? 'Der schnellste gültige Start gewinnt.'
       : c.game==='estimate' || c.game==='music-year' ? String(c.answer)
       : c.options && typeof c.answer==='number' ? c.options[c.answer] : c.answer===undefined ? '' : String(c.answer);
-    s.reveal={answer,explanation:c.explanation || (finale?'Finalrunde mit doppelten Punkten.':''),awards,responses:Object.fromEntries(Object.entries(this.entries).map(([id,e])=>[id,s.phase==='vote' ? s.choices[Number(e.value)] : c.options?.[Number(e.value)] ?? s.players.find(p=>p.id===e.value)?.name ?? e.value]))};
+    s.reveal={answer,explanation:c.track?.artist || c.explanation || (finale?'Finalrunde mit doppelten Punkten.':''),awards,responses:Object.fromEntries(Object.entries(this.entries).map(([id,e])=>[id,s.phase==='vote' ? s.choices[Number(e.value)] : c.options?.[Number(e.value)] ?? s.players.find(p=>p.id===e.value)?.name ?? e.value]))};
     s.phase='reveal';s.until=Date.now()+(c.game==='dilemma' ? 23000 : 12000); this.sound?.effect('reveal'); this.publish();
   }
   private finish() {
@@ -469,7 +500,7 @@ class Sixpack extends LitElement {
     return html`<div class="landing"><div class="orb one"></div><div class="orb two"></div><section class="hero">
       <span class="kicker"><i></i> DIE SPIELSHOW FÜR EURE RUNDE</span>
       <h1 class="wordmark">SIX<span>PACK</span><em>.</em></h1>
-      <p>Erfindet schlechte Ausreden, spielt absurde Szenen und stimmt über eure eigene Runde ab.</p>
+      <p>Hört Songs und baut gemeinsam eine Zeitspur. Oder spielt eine Runde mit Pointen, Bluff und Pantomime.</p>
       <div class="actions">${isConfigured ? html`<a class="primary" href=${urlFor('tv',roomCode())}>Spielraum erstellen <span>↗</span></a>` : nothing}
       <a class=${isConfigured?'secondary':'primary'} href="?simulate=1">Simulator starten <span>↗</span></a></div>
       ${isConfigured ? html`<form class="join-code" @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);location.href=urlFor('join',String(f.get('code')).trim().toUpperCase());}}><label>Raumcode <input name="code" required pattern="[A-Za-z0-9]{5,12}" placeholder="Raumcode eingeben"></label><button>Beitreten</button></form>` : html`<p class="muted note">Der Simulator läuft mit sechs Bots. Online-Räume benötigen eine verbundene Supabase-Instanz.</p>`}
@@ -491,11 +522,13 @@ class Sixpack extends LitElement {
   }
   private settingsForm() {
     const s=this.settings;
+    const musicReady=this.state.available.includes('music-line');
+    const mode=s.mode || (musicReady ? 'music' : 'mix');
     return html`<div class="setup">
       <label>Dauer <select .value=${String(s.duration)} @change=${(e:Event)=>s.duration=Number((e.target as HTMLSelectElement).value)}>${[30,60,90,120].map(n=>html`<option value=${String(n)} ?selected=${s.duration===n}>${n} Minuten</option>`)}</select></label>
-      <label>Spielabend <select @change=${(e:Event)=>{s.mode=(e.target as HTMLSelectElement).value;this.requestUpdate();}}>${Object.entries({mix:'Partyshow',adult:'Party ab 18',family:'Familienparty',music:'Musikabend',nostalgia:'Nostalgieabend',trivia:'Quizabend',free:'Freie Spielauswahl'}).map(([v,n])=>html`<option value=${v} ?selected=${s.mode===v} ?disabled=${v==='music'&&!this.state.available.some(g=>g.startsWith('music-'))}>${n}</option>`)}</select></label>
+      <label>Spielabend <select @change=${(e:Event)=>{s.mode=(e.target as HTMLSelectElement).value;this.requestUpdate();}}>${Object.entries({music:'Zeitspur · Musikshow',mix:'Partyshow',adult:'Party ab 18',family:'Familienparty',nostalgia:'Nostalgieabend',trivia:'Quizabend',free:'Freie Spielauswahl'}).map(([v,n])=>html`<option value=${v} ?selected=${mode===v} ?disabled=${v==='music'&&!musicReady}>${n}</option>`)}</select></label>
       <label>Wertung <select @change=${(e:Event)=>s.teams=(e.target as HTMLSelectElement).value}>${Object.entries({solo:'Jeder gegen jeden',fixed:'Feste Teams',rotate:'Wechselnde Teams'}).map(([v,n])=>html`<option value=${v} ?selected=${s.teams===v}>${n}</option>`)}</select></label>
-      ${s.mode==='free' ? this.gamePicker('start') : html`<button class="primary" ?disabled=${this.state.players.length<3 || !this.state.available.length} @click=${()=>{this.unlock();this.send('start',{...s});}}>Show starten <span>→</span></button>`}
+      ${mode==='free' ? this.gamePicker('start') : html`<button class="primary" ?disabled=${this.state.players.length<3 || !this.state.available.length} @click=${()=>{this.unlock();this.send('start',{...s,mode});}}>Show starten <span>→</span></button>`}
     </div>`;
   }
   private gamePicker(cmd: string) {
@@ -510,6 +543,7 @@ class Sixpack extends LitElement {
       <button @click=${() => { this.unlock(); this.voice = true; this.sound?.speak('Willkommen bei SIXPACK!'); }}>
         Ton und Moderation aktivieren
       </button>
+      <p class="muted">Für die Zeitspur brauchst du mindestens zwei eigene Audiodateien mit Erscheinungsjahr. Fehlende Jahre kannst du unten ergänzen.</p>
       <label>Audiodateien auf diesem TV auswählen
         <input type="file" accept="audio/*,.mp3,.ogg,.flac,.m4a,.wav" multiple
           @click=${() => this.unlock()} @change=${(event: Event) => this.importMusic(event)}>
@@ -564,6 +598,27 @@ class Sixpack extends LitElement {
     this.refreshAvailable();
     this.publish();
   }
+
+  private timelineBoard() {
+    const tracks=this.state.timeline || [];
+    if (!tracks.length) return nothing;
+    const visible=tracks.length<=7 ? tracks : Array.from({length:7},(_,i)=>tracks[Math.round(i*(tracks.length-1)/6)]);
+    return html`<section class="time-board" aria-label="Aufgedeckte Songs">
+      <div class="time-label"><span class="kicker">ZEITSPUR</span><span>${tracks.length} aufgedeckt · ${this.state.musicCount || 0} weitere Songs</span></div>
+      <ol>${visible.map(track=>html`<li data-year=${track.year}><b>${track.year}</b><strong>${track.title}</strong><small>${track.artist}</small></li>`)}</ol>
+    </section>`;
+  }
+  private timelineInput(answer: (value:string)=>void) {
+    const tracks=this.state.timeline || [];
+    const years=[...new Set(tracks.map(track=>track.year))];
+    const slots=this.state.card?.options || [];
+    return html`<div class="time-input">
+      ${slots.map((label,i)=>html`
+        <button @click=${()=>answer(String(i))}><span aria-hidden="true">＋</span> ${label}</button>
+        ${years[i]===undefined ? nothing : html`<div class="time-anchor"><b>${years[i]}</b><span>${tracks.filter(track=>track.year===years[i]).map(track=>track.title).join(' · ')}</span></div>`}
+      `)}
+    </div>`;
+  }
   private tvView() {
     const s=this.state,c=s.card;
     const remaining=Math.max(0,Math.ceil((s.until-Date.now())/1000));
@@ -581,6 +636,7 @@ class Sixpack extends LitElement {
         ${this.message ? html`<p role="status">${this.message}</p>`:nothing}
       </section><aside class="join-panel">${this.qr?html`<img width="220" height="220" alt="QR-Code zum Beitreten" src=${this.qr}>`:nothing}
       <strong>${this.code}</strong><a href=${urlFor('join',this.code)} target="_blank" rel="noopener">Beitrittslink</a></aside></div>
+      <p class="music-status"><b>Zeitspur</b> · ${(s.musicCount || 0)>=2 ? (s.musicCount+' Songs mit Jahr bereit') : 'Eigene Musikdateien unter „Ton und eigene Musik“ laden'}</p>
       ${this.musicSettings()}
     ` : s.phase==='final' ? this.podium() : html`
     <section class="question"><div class="roundhead"><span class="kicker">RUNDE ${String(s.round).padStart(2,'0')} · ${games[c?.game || '']?.[0]}</span><b class="timer" aria-label="Sekunden verbleibend">${remaining}</b></div>
@@ -589,8 +645,9 @@ class Sixpack extends LitElement {
       html`<h1 style=${c?.game==='stroop'?'color:'+c.ink:''}>${s.phase==='vote'?'Stimmt jetzt ab':input==='reflex'?(Date.now()>=s.starts?'LOS!':'Warten …'):input==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':c?.prompt}</h1>
       ${c?.game==='image' ? html`<canvas class="pixel" width="224" height="224" aria-label="Verpixeltes Rätselbild"></canvas>`:nothing}
       ${s.actor && input==='stage' ? html`<p>${s.players.find(p=>p.id===s.actor)?.name} ist dran. Der Begriff steht auf dem Smartphone.</p>`:nothing}
-      <div class="options">${(s.phase==='vote'?s.choices:c?.options || []).map((opt,i)=>html`<div><b>${String.fromCharCode(65+i)}</b> ${opt}</div>`)}</div><p class="muted">${s.submitted.length} / ${s.players.length} Antworten</p>
+      <div class="options">${(s.phase==='vote'?s.choices:c?.game==='music-line'?[]:c?.options || []).map((opt,i)=>html`<div><b>${String.fromCharCode(65+i)}</b> ${opt}</div>`)}</div><p class="muted">${s.submitted.length} / ${s.players.length} Antworten</p>
       ${c?.game.startsWith('music-') && this.musicLog ? html`<p role="status">${this.musicLog}</p>` : nothing}`}
+    ${c?.game==='music-line'?this.timelineBoard():nothing}
     <div class="roster standings">${[...s.players].sort((a,b)=>b.points-a.points).map(p=>this.badge(p,true))}</div>
     ${s.teams==='solo'?nothing:html`<p class="muted">Team Neon ${s.teamPoints?.[0] || 0} · Team Orbit ${s.teamPoints?.[1] || 0}</p>`}
     ${this.bots && s.phase==='reveal' ? html`<div class="actions">${s.mode==='free'?this.gamePicker('next'):html`<button @click=${()=>this.send('next')}>Weiter</button>`}<button @click=${()=>this.send('finish')}>Finale anzeigen</button></div>`:nothing}
@@ -649,6 +706,7 @@ class Sixpack extends LitElement {
     html`<h1 style=${c?.game==='stroop'?'color:'+c.ink:''}>${s.phase==='vote'?'Deine Stimme':input==='reflex'?(Date.now()>=s.starts?'LOS!':'Warten …'):input==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':c?.prompt}</h1>
     ${this.privateWord?html`<aside class="secret"><span class="kicker">NUR FÜR DICH</span><strong>${this.privateWord}</strong></aside>`:nothing}
     ${s.submitted.includes(this.playerId)?html`<p class="done">✓ Eingabe gespeichert</p>`:this.inputView(input)}
+    ${lead && s.replayClip && c?.game==='music-line' ? html`<button @click=${()=>this.send('repeat-clip')}>Song noch einmal abspielen</button>` : nothing}
     ${p.joker && !s.submitted.includes(this.playerId) && input!=='stage' ? html`<label class="joker"><input type="checkbox" .checked=${this.boost} @change=${(e:Event)=>this.boost=(e.target as HTMLInputElement).checked}> Joker einsetzen · doppelte positive Punkte</label>`:nothing}
     ${lead&&input==='stage'?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.send('judge',{value:new FormData(e.target as HTMLFormElement).get('player')});}}><label>Wer hat richtig geraten? <select name="player"><option value="">Niemand</option>${s.players.map(p=>html`<option value=${p.id}>${p.name}</option>`)}</select></label><button>Runde werten</button></form>`:nothing}`}`}
     </main>`;
@@ -658,6 +716,7 @@ class Sixpack extends LitElement {
     const answer=(value:string)=>this.send('answer',{value,boost:this.boost,stake:this.stake});
     const buttons=(options:string[],values?:string[])=>html`<div class="answerlist">${options.map((opt,i)=>html`<button ?disabled=${s.phase==='vote' && this.ownBallot===i} @click=${()=>answer(values?.[i] ?? String(i))}>${opt}</button>`)}</div>`;
     if (s.phase==='vote') return buttons(s.choices);
+    if (c?.game==='music-line') return this.timelineInput(answer);
     if (input==='person') return buttons(s.players.map(p=>p.avatar+' '+p.name),s.players.map(p=>p.id));
     if (input==='choice' && c?.game==='risk') {
       const points=s.players.find(p=>p.id===this.playerId)?.points || 0;

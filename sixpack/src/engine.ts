@@ -1,9 +1,13 @@
+export interface RevealedTrack { title: string; artist: string; year: number }
+
 export interface Card {
   id: string;
   game: string;
   prompt: string;
   options?: string[];
   answer?: number | string;
+  accepted?: number[];
+  track?: RevealedTrack;
   explanation?: string;
   adult?: boolean;
   duration?: number;
@@ -50,6 +54,7 @@ export const games: Record<string, [string, Input, string]> = {
   taboo: ['Sag das bloß nicht', 'stage', 'Erklärt den Begriff ohne die verbotenen Wörter. Die anderen raten laut.'],
   mission: ['Geheime Mission', 'stage', 'Die ausgewählte Person liest ihren Auftrag leise und versucht, ihn unauffällig auszuführen.'],
   risk: ['Alles auf Risiko', 'choice', 'Wählt euren Einsatz. Bei einer richtigen Antwort bekommt ihr ihn doppelt gutgeschrieben.'],
+  'music-line': ['Zeitspur', 'choice', 'Hört den Song und tippt auf seinen Platz in der Zeitspur. Bei gleichem Jahr zählen beide Seiten.'],
   'music-year': ['Hitjahr', 'number', 'Hört den Titel und schätzt das Erscheinungsjahr.'],
   'music-title': ['Titel & Interpret', 'text', 'Gebt Songtitel und Interpret ein.'],
   'music-order': ['Musik-Timeline', 'sort', 'Ordnet die Hörproben vom ältesten zum neuesten Titel.'],
@@ -69,7 +74,10 @@ export interface GameState {
   mode: string;
   teams: string;
   teamPoints: number[];
-  card?: Omit<Card, 'answer' | 'explanation'>;
+  card?: Omit<Card, 'answer' | 'accepted' | 'track' | 'explanation'>;
+  timeline?: RevealedTrack[];
+  musicCount?: number;
+  replayClip?: boolean;
   actor?: string;
   submitted: string[];
   choices: string[];
@@ -88,6 +96,7 @@ export function tally(card: Card, entries: Record<string, Entry>, starts: number
     let metric = -1;
     if (input === 'number' || input === 'stop') metric = Math.abs(Number(entry.value) - Number(card.answer));
     else if (input === 'reflex') metric = entry.at < starts ? Infinity : entry.at - starts;
+    else if (card.accepted) metric = Number(card.accepted.includes(Number(entry.value)));
     else if (card.answer !== undefined) metric = Number(normalized(entry.value) === normalized(String(card.answer)));
     else metric = submitted.filter(([, other]) => other.value === entry.value).length;
     return { id, entry, metric };
@@ -113,4 +122,12 @@ export function runtimeCards(round=0): Card[] {
     {id:'stroop-'+round,game:'stroop',prompt:word.toUpperCase(),options,ink:inks[ink],answer:ink,duration:12},
     {id:'memory-'+round,game:'memory',prompt:sequence,answer:sequence,duration:18},
   ];
+}
+
+export function timelineSlots(timeline: RevealedTrack[], year: number) {
+  const years=[...new Set(timeline.map(track=>track.year))].sort((a,b)=>a-b);
+  const options=years.map((previous,i)=>i===0 ? 'Vor '+previous : 'Zwischen '+years[i-1]+' und '+previous);
+  options.push('Nach '+years[years.length-1]);
+  const before=years.filter(previous=>previous<year).length;
+  return {options,accepted:years.includes(year)?[before,before+1]:[before]};
 }
