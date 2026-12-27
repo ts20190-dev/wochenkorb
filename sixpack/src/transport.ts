@@ -15,6 +15,11 @@ const publicKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.e
 
 export const multiplayerConfigured = Boolean(endpoint && publicKey)
 
+function inClipRound(packet: Packet): boolean {
+  const { state } = packet as Packet & {state?: {phase: string; card?: {game: string}}}
+  return !!state?.card?.game.startsWith('clip-') && (state.phase === 'ready' || state.phase === 'play')
+}
+
 function nonce(): string {
   const values = Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0'))
   return [values.slice(0, 4), values.slice(4, 6), values.slice(6, 8), values.slice(8, 10), values.slice(10)]
@@ -125,6 +130,7 @@ export function connect(
   let privateVersion = -1
   let socket: WebSocket | undefined
   let subscribed = false
+  let clipRound = false
   let topic = ''
   let heartbeat = 0
   let socketRetry = 0
@@ -237,10 +243,13 @@ export function connect(
         sessionStorage.setItem(cursorKey, String(cursor))
       }
       if (response.version !== undefined) version = response.version
-      if (response.snapshot) onMessage(response.snapshot)
+      if (response.snapshot) {
+        clipRound = inClipRound(response.snapshot)
+        onMessage(response.snapshot)
+      }
       if (response.privateVersion !== undefined) privateVersion = response.privateVersion
       if (response.privatePacket) onMessage(response.privatePacket)
-      delay = queue.length ? 110 : response.events?.length === 80 ? 0 : subscribed ? 3500 : tv ? 550 : 850
+      delay = queue.length ? 110 : response.events?.length === 80 ? 0 : clipRound ? 700 : subscribed ? 3500 : tv ? 550 : 850
     } catch (error) {
       if (closed) return
       if (error instanceof RoomError && error.code === 'P0001') {
@@ -268,6 +277,7 @@ export function connect(
   return {
     send(packet) {
       if (closed || queue.length >= 100) return
+      if (tv && packet.type === 'state') clipRound = inClipRound(packet)
       queue.push({ packet: JSON.parse(JSON.stringify(packet)), nonce: nonce(), at: Date.now() })
       refresh()
     },
