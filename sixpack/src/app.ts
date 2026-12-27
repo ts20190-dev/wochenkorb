@@ -3,6 +3,8 @@ import QRCode from 'qrcode';
 import { avatars, colors, games, runtimeCards, tally, timelineSlots, type Card, type Entry, type GameState, type Player } from './engine';
 import { demo } from './demo';
 import { activateTv, connect, fetchCatalog } from './transport';
+import { clipResult, clipSteps, type ClipGuess } from './clips';
+import { LocalFilmProvider } from './film';
 import { LocalMusicProvider, matchesMusicCategory, musicCategories } from './music';
 import { ShowSound } from './sound';
 import './style.css';
@@ -63,6 +65,11 @@ class Sixpack extends LitElement {
   private sound = this.tv ? new ShowSound() : undefined;
   private music = this.tv ? new LocalMusicProvider() : undefined;
   private musicLog = '';
+  private films = this.tv ? new LocalFilmProvider() : undefined;
+  private filmLog = '';
+  private clipError = '';
+  private clipOffsets: Record<string,number> = {};
+  private clipGuesses: Record<string,ClipGuess[]> = {};
   private musicCategory = '';
   private trackIds: string[] = [];
   private message = '';
@@ -90,7 +97,7 @@ class Sixpack extends LitElement {
           const saved = JSON.parse(sessionStorage.getItem('six-save-'+this.code) || 'null');
           if (saved) {
             this.state = saved.state; this.current = saved.current; this.entries = saved.entries || {};
-            this.firstEntries = saved.firstEntries || {}; this.used = new Set(saved.used); this.voteAuthors = saved.voteAuthors || [];this.hiddenActor=saved.hiddenActor || '';this.partyCards=saved.partyCards || [];
+            this.firstEntries = saved.firstEntries || {}; this.used = new Set(saved.used); this.voteAuthors = saved.voteAuthors || [];this.hiddenActor=saved.hiddenActor || '';this.partyCards=saved.partyCards || [];this.clipGuesses=saved.clipGuesses || {};
           }
         } catch { /* start with an empty room if browser storage was cleared */ }
       }
@@ -173,7 +180,8 @@ class Sixpack extends LitElement {
     const tracks = this.music?.remainingTracks.filter(track =>
       !this.musicCategory || matchesMusicCategory(track, this.musicCategory)) ?? [];
     const years = new Set(tracks.flatMap(track => track.year === undefined ? [] : [track.year]));
-    if (tracks.length) this.state.available.push('music-buzz');
+    if (tracks.length) this.state.available.push('music-buzz','clip-song');
+    if (this.films?.remainingTracks.length) this.state.available.push('clip-film');
     if (tracks.some(track => track.artist)) this.state.available.push('music-title');
     this.state.musicCount=tracks.filter(track=>track.year!==undefined).length;
     if (this.state.musicCount >= (this.state.timeline?.length ? 1 : 2)) this.state.available.push('music-line');
@@ -185,7 +193,7 @@ class Sixpack extends LitElement {
     if (!this.tv) return;
     this.session?.send({type:'state',state:this.state});
     if (!this.local) {
-      try { sessionStorage.setItem('six-save-'+this.code,JSON.stringify({state:this.state,current:this.current,entries:this.entries,firstEntries:this.firstEntries,used:[...this.used],voteAuthors:this.voteAuthors,hiddenActor:this.hiddenActor,partyCards:this.partyCards})); } catch { /* room continues if storage is full */ }
+      try { sessionStorage.setItem('six-save-'+this.code,JSON.stringify({state:this.state,current:this.current,entries:this.entries,firstEntries:this.firstEntries,used:[...this.used],voteAuthors:this.voteAuthors,hiddenActor:this.hiddenActor,partyCards:this.partyCards,clipGuesses:this.clipGuesses})); } catch { /* room continues if storage is full */ }
     }
     this.requestUpdate();
   }
@@ -276,6 +284,15 @@ class Sixpack extends LitElement {
     if (cmd==='favorite' && this.state.phase==='final' && !p.favorite && typeof m.value==='string' && m.value in games) {
       p.favorite=m.value; this.publish(); return;
     }
+    if (cmd==='answer' && this.current?.clip && this.state.phase==='play') {
+      const stage=this.state.clipStage;
+      if (stage===undefined || stage!==m.stage || this.state.round!==m.round || Date.now()>this.state.until || this.state.submitted.includes(id)) return;
+      const text=typeof m.value==='string' ? m.value.trim().slice(0,180) : '';
+      if (!text) return;
+      (this.clipGuesses[id] ||= []).push({stage,text});
+      this.state.submitted.push(id);
+      this.publish();return;
+    }
     if (cmd==='answer' && ['play','vote'].includes(this.state.phase) && m.round===this.state.round && !this.entries[id] && Date.now()<=this.state.until) {
       const input=games[this.current?.game || '']?.[1];
       const value=typeof m.value==='string' ? m.value.trim().slice(0,180) : '';
@@ -295,6 +312,7 @@ class Sixpack extends LitElement {
       return;
     }
     if (id!==this.state.lead) return;
+    if (cmd==='skip-clip' && this.current?.clip && this.state.phase==='play' && m.round===this.state.round) this.resolve();
     if (cmd==='repeat-clip' && this.state.phase==='play' && m.round===this.state.round && this.state.replayClip && this.current?.game==='music-line') {
       this.state.replayClip=false;
       this.state.until=Math.max(this.state.until,Date.now()+20000);
@@ -304,7 +322,8 @@ class Sixpack extends LitElement {
     if (cmd==='start' && this.state.phase==='lobby' && this.state.players.length>=3 && this.state.available.length) {
       this.state.duration=[30,60,90,120].includes(Number(m.duration)) ? Number(m.duration) : 120;
       if (m.mode==='music' && !this.state.available.includes('music-line')) return;
-      this.state.mode=['mix','free','music','nostalgia','adult','family','trivia'].includes(m.mode) ? m.mode : 'mix';
+      if (m.mode==='clips' && !this.state.available.some(game=>game.startsWith('clip-'))) return;
+      this.state.mode=['mix','free','music','clips','nostalgia','adult','family','trivia'].includes(m.mode) ? m.mode : 'mix';
       this.state.teams=['fixed','rotate'].includes(m.teams) ? m.teams : 'solo';
       this.state.showUntil=Date.now()+this.state.duration*60000;
       this.state.players.forEach((p,i)=>p.team=i%2);
@@ -316,7 +335,7 @@ class Sixpack extends LitElement {
     if (cmd==='replay' && this.state.phase==='final') {
       const { players,lead,available }=this.state;
       this.state={...initial(),players:players.map(p=>({...p,points:0,joker:true,favorite:undefined})),lead,available};
-      this.used.clear();this.music?.resetHistory();this.refreshAvailable();this.publish();
+      this.used.clear();this.music?.resetHistory();this.films?.resetHistory();this.refreshAvailable();this.publish();
     }
   }
   private next(preferred?: string) {
@@ -348,7 +367,11 @@ class Sixpack extends LitElement {
     const opening=s.round===0 ? curated.filter(c=>c.game==='likely') : [];
     const requested=s.mode==='free' ? pool.filter(c=>c.game===preferred) : [];
     const musicGame=s.mode==='music' ? 'music-line' : s.mode==='free' && musicModes.includes(preferred || '') ? preferred : '';
-    let card=musicGame ? this.pickMusic(musicGame) : undefined;
+    const clipModes=s.available.filter(game=>game.startsWith('clip-'));
+    const clipGame=s.mode==='clips' ? clipModes.find(game=>game!==this.current?.game) || clipModes[0]
+      : s.mode==='free' && clipModes.includes(preferred || '') ? preferred : undefined;
+    let card=clipGame ? this.pickClip(clipGame) : musicGame ? this.pickMusic(musicGame) : undefined;
+    if (s.mode==='clips' && !card) { this.finish(); return; }
     if (s.mode==='music' && !card) { this.finish(); return; }
     card ||= shuffle(requested.filter(c=>!this.used.has(c.id)))[0] || shuffle(requested)[0];
     if (!card && partyMode) {
@@ -359,7 +382,8 @@ class Sixpack extends LitElement {
     if (!card) { this.finish(); return; }
     this.current=card; this.used.add(card.id);
     this.entries={}; this.firstEntries={};this.voteAuthors=[];s.submitted=[];s.choices=[];
-    const {answer: _answer,accepted: _accepted,track: _track,explanation: _explanation,image: _image,...publicCard}=card;
+    this.clipGuesses={};this.clipError='';s.clipStage=undefined;
+    const {answer: _answer,accepted: _accepted,track: _track,clip: _clip,explanation: _explanation,image: _image,...publicCard}=card;
     const hidden=games[card.game][1]==='stage' || card.game==='undercover';
     s.card=hidden ? {...publicCard,prompt:games[card.game][0],options:undefined} : publicCard;
     this.hiddenActor=card.game==='undercover' ? shuffle(s.players)[0]?.id || '' : '';
@@ -369,6 +393,45 @@ class Sixpack extends LitElement {
     s.round++; s.phase='ready'; s.until=Date.now()+3500; s.starts=0; s.reveal=undefined;
     this.sound?.effect('start'); if (this.voice) this.sound?.speak(games[card.game][0]+'. '+games[card.game][2]);
     this.publish();
+  }
+  private pickClip(game: string): Card | undefined {
+    const song=game==='clip-song' ? this.music?.pick(1,this.musicCategory || undefined)[0] : undefined;
+    const film=game==='clip-film' ? this.films?.pick() : undefined;
+    const track=song || film;
+    if (!track) return;
+    this.refreshAvailable();
+    return {
+      id:'clip-'+token(),game,prompt:song ? 'Welcher Song ist das?' : 'Welcher Film ist das?',
+      answer:track.title,explanation:song?.artist,
+      clip:{id:track.id,start:this.clipOffsets[game+':'+track.id] || 0,aliases:[track.title,...(film?.aliases || [])]},
+    };
+  }
+  private async playClipStep(card: Card, stage: number) {
+    if (!card.clip) return;
+    const options={start:card.clip.start,seconds:clipSteps[stage].seconds};
+    try {
+      await this.updateComplete;
+      if (this.current?.id!==card.id || this.state.phase!=='play' || this.state.clipStage!==stage) return;
+      if (card.game==='clip-film') {
+        const video=this.querySelector<HTMLVideoElement>('video.film-clip');
+        if (video) await this.films?.play(card.clip.id,video,options);
+      } else {
+        await this.music?.play(card.clip.id,options);
+      }
+    } catch (error) {
+      if (this.current?.id!==card.id || this.state.clipStage!==stage || this.state.phase!=='play') return;
+      this.clipError=error instanceof Error ? error.message : 'Ausschnitt konnte nicht abgespielt werden.';
+      this.requestUpdate();
+    }
+  }
+  private startClipStep(stage: number) {
+    if (!this.current) return;
+    this.state.clipStage=stage;
+    this.state.starts=Date.now();
+    this.state.until=this.state.starts+1000*clipSteps[stage].window;
+    this.state.submitted=[];
+    this.publish();
+    void this.playClipStep(this.current,stage);
   }
   private pickMusic(game: string): Card | undefined {
     if (!this.music) return;
@@ -416,7 +479,9 @@ class Sixpack extends LitElement {
   }
   private play() {
     if (!this.current) return;
-    this.state.phase='play'; this.state.starts=Date.now()+(this.current.game==='reflex'?2000+Math.random()*4500:0);
+    this.state.phase='play';
+    if (this.current.clip) { this.startClipStep(0); return; }
+    this.state.starts=Date.now()+(this.current.game==='reflex'?2000+Math.random()*4500:0);
     this.state.until=Date.now()+1000*(this.current.duration || (games[this.current.game][1]==='stage'?60:Math.round(40*this.pace)));
     this.publish(); this.state.players.forEach(p=>this.sendWord(p.id));
     if (this.current.game.startsWith('music-')) this.playTracks(this.current);
@@ -424,7 +489,7 @@ class Sixpack extends LitElement {
   private resolve(judge?: string) {
     const c=this.current;
     if (!c) return;
-    this.music?.stop();
+    this.music?.stop();this.films?.stop();
     const s=this.state;
     if (s.phase==='play' && ['funny','bluff'].includes(c.game)) {
       this.firstEntries=this.entries;
@@ -439,7 +504,9 @@ class Sixpack extends LitElement {
     let scored=c;
     if (c.game==='undercover') scored={...c,answer:this.hiddenActor};
     if (c.game==='bluff') scored={...c,answer:this.voteAuthors.indexOf('')};
-    let awards=tally(scored,this.entries,s.starts);
+    const clip=c.clip;
+    const clipResults=clip ? Object.entries(this.clipGuesses).map(([id,guesses])=>[id,clipResult(guesses,clip.aliases)] as const) : undefined;
+    let awards=clipResults ? Object.fromEntries(clipResults.map(([id,result])=>[id,result.points])) : tally(scored,this.entries,s.starts);
     if (s.phase==='vote' && c.game==='funny') {
       awards=Object.fromEntries(Object.entries(awards).filter(([,n])=>n>0).map(([voter])=>[this.voteAuthors[Number(this.entries[voter].value)],100]));
     }
@@ -456,7 +523,7 @@ class Sixpack extends LitElement {
       this.pace=rate>=.75 ? Math.max(.65,this.pace-.1) : rate<.35 ? Math.min(1.3,this.pace+.1) : this.pace;
     }
     const finale=s.showUntil-Date.now()<120000;
-    if (finale) awards=Object.fromEntries(Object.entries(awards).map(([id,n])=>[id,n*2]));
+    if (finale && !clip) awards=Object.fromEntries(Object.entries(awards).map(([id,n])=>[id,n*2]));
     s.teamPoints ||= [0,0];
     for (const p of s.players) {
       const previous=p.points;
@@ -480,7 +547,7 @@ class Sixpack extends LitElement {
       : c.game==='reflex' ? 'Der schnellste gültige Start gewinnt.'
       : c.game==='estimate' || c.game==='music-year' ? String(c.answer)
       : c.options && typeof c.answer==='number' ? c.options[c.answer] : c.answer===undefined ? '' : String(c.answer);
-    s.reveal={answer,explanation:c.track?.artist || c.explanation || (finale?'Finalrunde mit doppelten Punkten.':''),awards,responses:Object.fromEntries(Object.entries(this.entries).map(([id,e])=>[id,s.phase==='vote' ? s.choices[Number(e.value)] : c.options?.[Number(e.value)] ?? s.players.find(p=>p.id===e.value)?.name ?? e.value]))};
+    s.reveal={answer,explanation:c.track?.artist || c.explanation || (finale && !clip?'Finalrunde mit doppelten Punkten.':''),awards,responses:clipResults ? Object.fromEntries(clipResults.map(([id,result])=>[id,result.text])) : Object.fromEntries(Object.entries(this.entries).map(([id,e])=>[id,s.phase==='vote' ? s.choices[Number(e.value)] : c.options?.[Number(e.value)] ?? s.players.find(p=>p.id===e.value)?.name ?? e.value]))};
     s.phase='reveal';s.until=Date.now()+(c.game==='dilemma' ? 23000 : 12000); this.sound?.effect('reveal'); this.publish();
   }
   private finish() {
@@ -502,7 +569,8 @@ class Sixpack extends LitElement {
       this.lastTick=seconds;
       if (until && now>=until) {
         if (phase==='ready') this.play();
-        if (phase==='play' || phase==='vote') this.resolve();
+        if (phase==='play' && this.current?.clip && (this.state.clipStage ?? 0)<clipSteps.length-1) this.startClipStep((this.state.clipStage ?? 0)+1);
+        else if (phase==='play' || phase==='vote') this.resolve();
         if (phase==='reveal' && now>=showUntil) this.finish();
         else if (phase==='reveal' && mode!=='free') this.next();
       }
@@ -513,7 +581,7 @@ class Sixpack extends LitElement {
   private botTick() {
     const s=this.state,c=this.current;
     if (!c || !['play','vote'].includes(s.phase)) return;
-    const key=s.round+':'+s.phase;
+    const key=s.round+':'+s.phase+':'+s.clipStage;
     if (key===this.lastBotKey || Date.now()-s.starts < 850) return;
     this.lastBotKey=key;
     const input=games[c.game][1];
@@ -521,6 +589,10 @@ class Sixpack extends LitElement {
       this.action(s.lead,'judge',{round:s.round,value:s.players.find(p=>p.id!==s.actor)?.id});return;
     }
     s.players.forEach((p,i)=>{
+      if (c.clip) {
+        this.action(p.id,'answer',{round:s.round,stage:s.clipStage,value:i<=(s.clipStage || 0) ? c.answer : 'Mein Tipp'});
+        return;
+      }
       const value=s.phase==='vote' ? String(s.choices.findIndex((_,index)=>this.voteAuthors[index]!==p.id))
         : input==='person' ? s.players[(i+1)%s.players.length].id
         : input==='number' ? String(Number(c.answer)+i*3)
@@ -538,7 +610,7 @@ class Sixpack extends LitElement {
     return html`<div class="landing"><div class="orb one"></div><div class="orb two"></div><section class="hero">
       <span class="kicker"><i></i> DIE SPIELSHOW FÜR EURE RUNDE</span>
       <h1 class="wordmark">SIX<span>PACK</span><em>.</em></h1>
-      <p>Hört Songs und baut gemeinsam eine Zeitspur. Oder spielt eine Runde mit Pointen, Bluff und Pantomime.</p>
+      <p>Erkennt Songs und Filme in wenigen Sekunden oder baut gemeinsam eine Zeitspur.</p>
       <div class="actions">${isConfigured ? html`<a class="primary" href=${urlFor('tv',roomCode())}>Spielraum erstellen <span>↗</span></a>` : nothing}
       <a class=${isConfigured?'secondary':'primary'} href="?simulate=1">Simulator starten <span>↗</span></a></div>
       ${isConfigured ? html`<form class="join-code" @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);location.href=urlFor('join',String(f.get('code')).trim().toUpperCase());}}><label>Raumcode <input name="code" required pattern="[A-Za-z0-9]{5,12}" placeholder="Raumcode eingeben"></label><button>Beitreten</button></form>` : html`<p class="muted note">Der Simulator läuft mit sechs Bots. Online-Räume benötigen eine verbundene Supabase-Instanz.</p>`}
@@ -561,10 +633,11 @@ class Sixpack extends LitElement {
   private settingsForm() {
     const s=this.settings;
     const musicReady=this.state.available.includes('music-line');
-    const mode=s.mode || (musicReady ? 'music' : 'mix');
+    const clipsReady=this.state.available.some(game=>game.startsWith('clip-'));
+    const mode=s.mode || (this.state.available.includes('clip-film') ? 'clips' : musicReady ? 'music' : clipsReady ? 'clips' : 'mix');
     return html`<div class="setup">
       <label>Dauer <select .value=${String(s.duration)} @change=${(e:Event)=>s.duration=Number((e.target as HTMLSelectElement).value)}>${[30,60,90,120].map(n=>html`<option value=${String(n)} ?selected=${s.duration===n}>${n} Minuten</option>`)}</select></label>
-      <label>Spielabend <select @change=${(e:Event)=>{s.mode=(e.target as HTMLSelectElement).value;this.requestUpdate();}}>${Object.entries({music:'Zeitspur · Musikshow',mix:'Partyshow',adult:'Party ab 18',family:'Familienparty',nostalgia:'Nostalgieabend',trivia:'Quizabend',free:'Freie Spielauswahl'}).map(([v,n])=>html`<option value=${v} ?selected=${mode===v} ?disabled=${v==='music'&&!musicReady}>${n}</option>`)}</select></label>
+      <label>Spielabend <select @change=${(e:Event)=>{s.mode=(e.target as HTMLSelectElement).value;this.requestUpdate();}}>${Object.entries({clips:'Clip-Duell · Musik & Film',music:'Zeitspur · Musikshow',mix:'Partyshow',adult:'Party ab 18',family:'Familienparty',nostalgia:'Nostalgieabend',trivia:'Quizabend',free:'Freie Spielauswahl'}).map(([v,n])=>html`<option value=${v} ?selected=${mode===v} ?disabled=${(v==='music'&&!musicReady)||(v==='clips'&&!clipsReady)}>${n}</option>`)}</select></label>
       <label>Wertung <select @change=${(e:Event)=>s.teams=(e.target as HTMLSelectElement).value}>${Object.entries({solo:'Jeder gegen jeden',fixed:'Feste Teams',rotate:'Wechselnde Teams'}).map(([v,n])=>html`<option value=${v} ?selected=${s.teams===v}>${n}</option>`)}</select></label>
       ${mode==='free' ? this.gamePicker('start') : html`<button class="primary" ?disabled=${this.state.players.length<3 || !this.state.available.length} @click=${()=>{this.unlock();this.send('start',{...s,mode});}}>Show starten <span>→</span></button>`}
     </div>`;
@@ -572,6 +645,58 @@ class Sixpack extends LitElement {
   private gamePicker(cmd: string) {
     const options=this.state.available.filter(g=>g in games);
     return html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();const d=new FormData(e.target as HTMLFormElement);this.send(cmd,{...this.settings,game:String(d.get('game'))});}}><label>Spiel <select name="game">${options.map(g=>html`<option value=${g}>${games[g][0]}</option>`)}</select></label><button class="primary" ?disabled=${!options.length || this.state.players.length<3}>${cmd==='start'?'Show starten':'Nächste Runde'}</button></form>`;
+  }
+  private offsetInput(game: string,id: string) {
+    const key=game+':'+id;
+    return html`<label>Ausschnitt ab Sekunde
+      <input type="number" min="0" step="1" value=${this.clipOffsets[key] || 0} @change=${(event: Event)=>{
+        const value=(event.target as HTMLInputElement).valueAsNumber;
+        this.clipOffsets[key]=Number.isFinite(value) && value>=0 ? value : 0;
+      }}>
+    </label>`;
+  }
+  private filmSettings() {
+    const tracks=this.films?.tracks || [];
+    return html`<details class="tv-tools">
+      <summary>Eigene Filme fürs Clip-Duell</summary>
+      <p class="muted">Lade MP4-Dateien oder vorbereitete Szenen. Passe bei Bedarf den Titel, weitere gültige Antworten und die Startsekunde an.</p>
+      <label>Videodateien auswählen <input type="file" accept="video/*,.mp4,.m4v,.webm,.mov,.mkv" multiple
+        @change=${async(event: Event)=>{
+          const input=event.target as HTMLInputElement;
+          const files=Array.from(input.files || []);
+          input.value='';
+          if (!files.length || !this.films) return;
+          const result=await this.films.importFiles(files);
+          this.filmLog=result.added+' Filme geladen, '+result.skipped+' übersprungen.';
+          this.refreshAvailable();this.publish();
+        }}>
+      </label>
+      ${tracks.map(track=>html`<details><summary>${track.title}</summary>
+        <label>Filmtitel
+          <input .value=${track.title} @change=${(event: Event)=>{
+            this.films?.update(track.id,{title:(event.target as HTMLInputElement).value});
+            this.requestUpdate();
+          }}>
+        </label>
+        <label>Weitere Titel durch Komma trennen
+          <input .value=${track.aliases.join(', ')} @change=${(event: Event)=>{
+            this.films?.update(track.id,{aliases:(event.target as HTMLInputElement).value.split(',')});
+            this.requestUpdate();
+          }}>
+        </label>
+        ${this.offsetInput('clip-film',track.id)}
+      </details>`)}
+      ${this.filmLog ? html`<p role="status">${this.filmLog}</p>`:nothing}
+    </details>`;
+  }
+  private clipProgress() {
+    const index=this.state.clipStage;
+    if (index===undefined) return nothing;
+    const step=clipSteps[index];
+    return html`<div class="clip-ladder" aria-label="Ausschnitt ${index+1} von ${clipSteps.length}">
+      ${clipSteps.map((item,i)=>html`<span ?data-current=${i===index}>${item.seconds} s</span>`)}
+      <strong>${step.points} Punkte</strong>
+    </div>`;
   }
   private musicSettings() {
     const tracks = this.music?.tracks ?? [];
@@ -600,6 +725,7 @@ class Sixpack extends LitElement {
         <details><summary>${tracks.length} Titel bearbeiten</summary>
           ${tracks.map(track => html`<details>
             <summary>${track.title} · ${track.artist || 'Unbekannt'}</summary>
+            ${this.offsetInput('clip-song',track.id)}
             ${(['title', 'artist', 'genre', 'year'] as const).map(field => html`
               <label>${{title: 'Titel', artist: 'Interpret', genre: 'Genre', year: 'Erscheinungsjahr'}[field]}
                 <input type=${field === 'year' ? 'number' : 'text'} min="1800" max="2099"
@@ -689,11 +815,15 @@ class Sixpack extends LitElement {
       <strong>${this.code}</strong><a href=${urlFor('join',this.code)} target="_blank" rel="noopener">Beitrittslink</a></aside></div>
       <p class="music-status"><b>Zeitspur</b> · ${(s.musicCount || 0)>=2 ? (s.musicCount+' Songs mit Jahr bereit') : 'Eigene Musikdateien unter „Ton und eigene Musik“ laden'}</p>
       ${this.musicSettings()}
+      ${this.filmSettings()}
     ` : s.phase==='final' ? this.podium() : html`
     <section class="question"><div class="roundhead"><span class="kicker">RUNDE ${String(s.round).padStart(2,'0')} · ${games[c?.game || '']?.[0]}</span><b class="timer" aria-label="Sekunden verbleibend">${remaining}</b></div>
     ${s.phase==='ready' ? html`<h1>${games[c?.game || '']?.[0]}</h1><p>${games[c?.game || '']?.[2]}</p>` :
       s.phase==='reveal' ? html`<span class="kicker">AUFLÖSUNG</span><h1>${s.reveal?.answer || 'Eure Ergebnisse'}</h1><p>${s.reveal?.explanation}</p><div class="options">${s.players.filter(p=>s.reveal?.responses[p.id] || s.reveal?.awards[p.id]).map(p=>html`<div><b>${p.avatar} ${p.name}</b> ${s.reveal?.responses[p.id]} <strong>${s.reveal?.awards[p.id] ? (s.reveal.awards[p.id]>0?'+':'')+s.reveal.awards[p.id]:''}</strong></div>`)}</div>` :
       html`<h1 style=${c?.game==='stroop'?'color:'+c.ink:''}>${s.phase==='vote'?'Stimmt jetzt ab':input==='reflex'?(Date.now()>=s.starts?'LOS!':'Warten …'):input==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':c?.prompt}</h1>
+      ${this.clipProgress()}
+      ${c?.game==='clip-film' ? html`<div class="film-frame"><video class="film-clip" hidden muted playsinline aria-label="Filmausschnitt"></video><span>FILMAUSSCHNITT</span></div>`:nothing}
+      ${this.clipError && c?.game.startsWith('clip-') ? html`<p role="status">${this.clipError}</p>`:nothing}
       ${c?.game==='image' ? html`<canvas class="pixel" width="224" height="224" aria-label="Verpixeltes Rätselbild"></canvas>`:nothing}
       ${s.actor && input==='stage' ? html`<p>${s.players.find(p=>p.id===s.actor)?.name} ist dran. Der Begriff steht auf dem Smartphone.</p>`:nothing}
       <div class="options">${(s.phase==='vote'?s.choices:c?.game==='music-line'?[]:c?.options || []).map((opt,i)=>html`<div><b>${String.fromCharCode(65+i)}</b> ${opt}</div>`)}</div><p class="muted">${s.submitted.length} / ${s.players.length} Antworten</p>
@@ -755,16 +885,18 @@ class Sixpack extends LitElement {
     s.phase==='reveal'?html`<h1>${s.reveal?.answer || 'Ausgewertet'}</h1><p>${s.reveal?.explanation}</p><p>${s.reveal?.awards[this.playerId] || 0} Punkte in dieser Runde</p>
       ${lead?html`<div class="setup">${s.mode==='free'?this.gamePicker('next'):html`<button class="primary" @click=${()=>this.send('next')}>Nächste Runde</button>`}<button @click=${()=>this.send('finish')}>Show beenden</button></div>`:nothing}`:
     html`<h1 style=${c?.game==='stroop'?'color:'+c.ink:''}>${s.phase==='vote'?'Deine Stimme':input==='reflex'?(Date.now()>=s.starts?'LOS!':'Warten …'):input==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':c?.prompt}</h1>
+    ${this.clipProgress()}
+    ${lead && c?.game.startsWith('clip-') ? html`<button @click=${()=>this.send('skip-clip')}>Ausschnitt auflösen</button>` : nothing}
     ${this.privateWord?html`<aside class="secret"><span class="kicker">NUR FÜR DICH</span><strong>${this.privateWord}</strong></aside>`:nothing}
     ${s.submitted.includes(this.playerId)?html`<p class="done">✓ Eingabe gespeichert</p>`:this.inputView(input)}
     ${lead && s.replayClip && c?.game==='music-line' ? html`<button @click=${()=>this.send('repeat-clip')}>Song noch einmal abspielen</button>` : nothing}
-    ${p.joker && !s.submitted.includes(this.playerId) && input!=='stage' ? html`<label class="joker"><input type="checkbox" .checked=${this.boost} @change=${(e:Event)=>this.boost=(e.target as HTMLInputElement).checked}> Joker einsetzen · doppelte positive Punkte</label>`:nothing}
+    ${p.joker && !s.submitted.includes(this.playerId) && input!=='stage' && !c?.game.startsWith('clip-') ? html`<label class="joker"><input type="checkbox" .checked=${this.boost} @change=${(e:Event)=>this.boost=(e.target as HTMLInputElement).checked}> Joker einsetzen · doppelte positive Punkte</label>`:nothing}
     ${lead&&input==='stage'?html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.send('judge',{value:new FormData(e.target as HTMLFormElement).get('player')});}}><label>Wer hat richtig geraten? <select name="player"><option value="">Niemand</option>${s.players.map(p=>html`<option value=${p.id}>${p.name}</option>`)}</select></label><button>Runde werten</button></form>`:nothing}`}`}
     </main>`;
   }
   private inputView(input?: string) {
     const s=this.state,c=s.card;
-    const answer=(value:string)=>this.send('answer',{value,boost:this.boost,stake:this.stake});
+    const answer=(value:string)=>this.send('answer',{value,boost:this.boost,stake:this.stake,stage:s.clipStage});
     const buttons=(options:string[],values?:string[])=>html`<div class="answerlist">${options.map((opt,i)=>html`<button ?disabled=${s.phase==='vote' && this.ownBallot===i} @click=${()=>answer(values?.[i] ?? String(i))}>${opt}</button>`)}</div>`;
     if (s.phase==='vote') return buttons(s.choices);
     if (c?.game==='music-line') return this.timelineInput(answer);

@@ -1,3 +1,5 @@
+import type { ClipSource } from './clips';
+
 export interface RevealedTrack { title: string; artist: string; year: number }
 
 export interface Card {
@@ -8,6 +10,7 @@ export interface Card {
   answer?: number | string;
   accepted?: number[];
   track?: RevealedTrack;
+  clip?: ClipSource;
   explanation?: string;
   adult?: boolean;
   duration?: number;
@@ -54,6 +57,8 @@ export const games: Record<string, [string, Input, string]> = {
   taboo: ['Sag das bloß nicht', 'stage', 'Erklärt den Begriff ohne die verbotenen Wörter. Die anderen raten laut.'],
   mission: ['Geheime Mission', 'stage', 'Die ausgewählte Person liest ihren Auftrag leise und versucht, ihn unauffällig auszuführen.'],
   risk: ['Alles auf Risiko', 'choice', 'Wählt euren Einsatz. Bei einer richtigen Antwort bekommt ihr ihn doppelt gutgeschrieben.'],
+  'clip-song': ['Song erkennen', 'text', 'Hört die ersten Sekunden und tippt den Songtitel. Frühe Treffer sind mehr wert.'],
+  'clip-film': ['Film erkennen', 'text', 'Schaut die ersten Sekunden und tippt den Filmtitel. Frühe Treffer sind mehr wert.'],
   'music-line': ['Zeitspur', 'choice', 'Hört den Song und tippt auf seinen Platz in der Zeitspur. Bei gleichem Jahr zählen beide Seiten.'],
   'music-year': ['Hitjahr', 'number', 'Hört den Titel und schätzt das Erscheinungsjahr.'],
   'music-title': ['Titel & Interpret', 'text', 'Gebt Songtitel und Interpret ein.'],
@@ -74,10 +79,11 @@ export interface GameState {
   mode: string;
   teams: string;
   teamPoints: number[];
-  card?: Omit<Card, 'answer' | 'accepted' | 'track' | 'explanation'>;
+  card?: Omit<Card, 'answer' | 'accepted' | 'track' | 'clip' | 'explanation'>;
   timeline?: RevealedTrack[];
   musicCount?: number;
   replayClip?: boolean;
+  clipStage?: number;
   actor?: string;
   submitted: string[];
   choices: string[];

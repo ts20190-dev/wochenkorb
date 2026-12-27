@@ -16,6 +16,12 @@ Im TV-Raum **Ton und eigene Musik** öffnen, Ton aktivieren und eigene Audiodate
 
 Die Spielleitung startet **Zeitspur · Musikshow** am Handy. Ein Titel bildet den Startpunkt. Danach spielt der TV immer einen weiteren Ausschnitt. Alle wählen auf dem Handy dessen Platz vor, nach oder zwischen den bereits aufgedeckten Songs. Bei gleichem Jahr gelten beide angrenzenden Plätze. In der Auflösung wandert der Titel mit Jahr und Interpret auf die gemeinsame Zeitspur. Die Spielleitung kann die Hörprobe einmal je Runde wiederholen. Die Show geht bis zur gewählten Zeit oder bis die verfügbaren Songs gespielt sind.
 
+## Clip-Duell spielen
+
+Lade eigene Songs unter **Ton und eigene Musik** und Videos unter **Eigene Filme fürs Clip-Duell**. Für Filmdateien eignet sich MP4 mit H.264. Der TV spielt die Videos stumm ab. Bei jedem Titel kannst du den Start des Ausschnitts in Sekunden setzen. Bei Filmen kannst du auch alternative Titel hinterlegen, etwa den Originaltitel.
+
+Die Spielleitung startet **Clip-Duell · Musik & Film** am Handy. Wenn beide Dateitypen vorhanden sind, wechseln sich Musik und Filme ab. Pro Titel kommen vier Hinweise von derselben Stelle mit 1, 2, 4 und 8 Sekunden. Jede Person kann pro Stufe einen Titel tippen. Der früheste richtige Tipp zählt 400, 300, 200 oder 100 Punkte. Die Auflösung erscheint nach dem letzten Hinweis. Die Dateien werden lokal im TV-Browser abgespielt.
+
 ## Lokal ausprobieren
 
 Node.js 24 und npm installieren, dann im Projektverzeichnis ausführen.

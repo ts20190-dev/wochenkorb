@@ -109,3 +109,78 @@ test('Zeitspur plays unpublished tracks and grows to a scored, sorted board', as
   expect(matchedYear).toBe(true);
   await expect(tv.getByText('SIEGEREHRUNG',{exact:true})).toBeVisible();
 });
+
+test('Clip-Duell alternates private audio and film, with longer clues paying fewer points', async ({ context, page: tv }) => {
+  await tv.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      return play.call(this).then(() => {
+        const node = document.documentElement;
+        const key=this.tagName==='VIDEO'?'videos':'audios';
+        node.dataset[key]=String(Number(node.dataset[key] || 0)+1);
+      });
+    };
+  });
+  await tv.clock.install();
+  await tv.goto('/?tv=SIMCLIPS');
+  await tv.getByText('Ton und eigene Musik',{exact:true}).click();
+  await tv.getByRole('button',{name:'Ton und Moderation aktivieren'}).click();
+  await tv.getByLabel('Audiodateien auf diesem TV auswählen').setInputFiles([
+    {name:'Artist - Testmelodie.wav',mimeType:'audio/wav',buffer:silentWav()},
+  ]);
+  await tv.getByText('Eigene Filme fürs Clip-Duell',{exact:true}).click();
+  await tv.getByLabel('Videodateien auswählen').setInputFiles('tests/fixtures/clip-test.webm');
+  await expect(tv.getByText('1 Filme geladen, 0 übersprungen.')).toBeVisible();
+
+  const phones=[];
+  for(const name of ['Mika','Kim','Robin']) {
+    const page=await context.newPage();
+    await page.goto((await tv.getByRole('link',{name:'Beitrittslink'}).getAttribute('href'))!);
+    await page.getByLabel('Dein Name').fill(name);
+    await page.getByRole('button',{name:/Raum beitreten/}).click();
+    await expect(page.getByRole('heading',{name:'In der Runde.'})).toBeVisible();
+    phones.push(page);
+  }
+  await expect(phones[0].getByLabel('Spielabend')).toHaveValue('clips');
+  await phones[0].getByRole('button',{name:/Show starten/}).click();
+  await expect(tv.getByText('RUNDE 01 · Song erkennen')).toBeVisible();
+  await tv.clock.fastForward(3800);
+
+  const guess=async (index:number,text:string) => {
+    const page=phones[index];
+    await page.getByLabel('Deine Antwort').fill(text);
+    await page.getByRole('button',{name:'Einreichen'}).click();
+    await expect(page.getByText('✓ Eingabe gespeichert')).toBeVisible();
+  };
+  await expect(tv.locator('html')).toHaveAttribute('data-audios','2');
+  await expect(phones[0].getByLabel('Ausschnitt 1 von 4')).toBeVisible();
+  const shared=await phones[1].locator('sixpack-app').evaluate(element=>(element as any).state);
+  expect(shared.card).not.toHaveProperty('answer');
+  expect(shared.card).not.toHaveProperty('clip');
+  await guess(0,'Testmelodie');
+  await guess(1,'Falscher Titel');
+  await tv.clock.fastForward(10100);
+  await expect(phones[1].getByLabel('Ausschnitt 2 von 4')).toBeVisible();
+  await guess(1,'Testmelodie');
+  await tv.clock.fastForward(11100);
+  await expect(tv.getByLabel('Ausschnitt 3 von 4')).toBeVisible();
+  await tv.clock.fastForward(13100);
+  await expect(phones[2].getByLabel('Ausschnitt 4 von 4')).toBeVisible();
+  await guess(2,'Testmelodie');
+  await tv.clock.fastForward(17100);
+  await expect(tv.getByRole('heading',{name:'Testmelodie'})).toBeVisible();
+  const totals=await tv.locator('sixpack-app').evaluate(element=>(element as any).state.players.map((player:{points:number})=>player.points));
+  expect(totals).toEqual([400,300,100]);
+
+  await phones[0].getByRole('button',{name:'Nächste Runde'}).click();
+  await expect(tv.getByText('RUNDE 02 · Film erkennen')).toBeVisible();
+  await tv.clock.fastForward(3800);
+  await expect(tv.locator('html')).toHaveAttribute('data-videos','1');
+  await expect(tv.getByLabel('Filmausschnitt')).toBeVisible();
+  await tv.clock.fastForward(1200);
+  await expect(tv.getByLabel('Filmausschnitt')).toBeHidden();
+  await phones[0].getByRole('button',{name:'Ausschnitt auflösen'}).click();
+  await expect(tv.getByRole('heading',{name:'clip-test'})).toBeVisible();
+  await phones[0].getByRole('button',{name:'Nächste Runde'}).click();
+  await expect(tv.getByText('SIEGEREHRUNG',{exact:true})).toBeVisible();
+});
