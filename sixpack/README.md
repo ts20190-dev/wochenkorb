@@ -10,6 +10,8 @@ Das folgende lokale Setup und die Schritte für ein eigenständiges Deployment f
 
 ## Zeitspur spielen
 
+Am Fernseher **Spielraum erstellen** wählen. Den Freischalt-QR-Code mit dem Smartphone scannen, dort den Veranstalterschlüssel einfügen und **TV freischalten** tippen. Danach wechselt der Fernseher zum QR-Code für die Gäste. Wer am Fernseher eine Tastatur hat, kann den Schlüssel auch direkt am Gerät eingeben.
+
 Im TV-Raum **Ton und eigene Musik** öffnen, Ton aktivieren und eigene Audiodateien importieren. Aus mindestens zwei Titeln mit Jahren wird die Zeitspur verfügbar. Fehlende Jahre lassen sich in der Titelliste nachtragen. Wenn Silk auf die Dateien nicht zugreifen kann, kann ein Laptop die TV-Ansicht anzeigen und den Ton per HDMI ausgeben.
 
 Die Spielleitung startet **Zeitspur · Musikshow** am Handy. Ein Titel bildet den Startpunkt. Danach spielt der TV immer einen weiteren Ausschnitt. Alle wählen auf dem Handy dessen Platz vor, nach oder zwischen den bereits aufgedeckten Songs. Bei gleichem Jahr gelten beide angrenzenden Plätze. In der Auflösung wandert der Titel mit Jahr und Interpret auf die gemeinsame Zeitspur. Die Spielleitung kann die Hörprobe einmal je Runde wiederholen. Die Show geht bis zur gewählten Zeit oder bis die verfügbaren Songs gespielt sind.

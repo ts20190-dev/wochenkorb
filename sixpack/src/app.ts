@@ -2,7 +2,7 @@ import { LitElement, html, nothing } from 'lit';
 import QRCode from 'qrcode';
 import { avatars, colors, games, runtimeCards, tally, timelineSlots, type Card, type Entry, type GameState, type Player } from './engine';
 import { demo } from './demo';
-import { connect, fetchCatalog } from './transport';
+import { activateTv, connect, fetchCatalog } from './transport';
 import { LocalMusicProvider, matchesMusicCategory, musicCategories } from './music';
 import { ShowSound } from './sound';
 import './style.css';
@@ -23,8 +23,8 @@ type Message = Record<string, any>;
 
 class Sixpack extends LitElement {
   protected createRenderRoot() { return this; }
-  private screen = params.has('join') ? 'phone' : params.has('simulate') ? 'sim' : params.has('tv') ? 'tv' : 'home';
-  private code = (params.get('join') || params.get('tv') || (this.screen === 'sim' ? 'SIM' + roomCode().slice(0,7) : '')).toUpperCase();
+  private screen = params.has('activate') ? 'activate' : params.has('join') ? 'phone' : params.has('simulate') ? 'sim' : params.has('tv') ? 'tv' : 'home';
+  private code = (params.get('activate') || params.get('join') || params.get('tv') || (this.screen === 'sim' ? 'SIM' + roomCode().slice(0,7) : '')).toUpperCase();
   private tv = this.screen === 'tv' || this.screen === 'sim';
   private local = this.code.startsWith('SIM');
   private playerId = '';
@@ -45,6 +45,9 @@ class Sixpack extends LitElement {
   private connected = false;
   private keyRequired = false;
   private organizerKey = '';
+  private activationLink = '';
+  private activationQr = '';
+  private activating = false;
   private bots = false;
   private wantsJoin = false;
   private name = '';
@@ -71,11 +74,8 @@ class Sixpack extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    if (!this.code) return;
-    if (this.tv && !this.local && !sessionStorage.getItem('six-tv-ready-'+this.code)) {
-      this.keyRequired=true;
-      return;
-    }
+    if (!this.code || this.screen==='activate') return;
+    if (this.tv && !this.local && !sessionStorage.getItem('six-tv-ready-'+this.code)) this.keyRequired=true;
     this.openSession();
   }
   private openSession() {
@@ -84,6 +84,7 @@ class Sixpack extends LitElement {
     if (this.tv) {
       this.secret = sessionStorage.getItem('six-tv-'+this.code) || token();
       sessionStorage.setItem('six-tv-'+this.code,this.secret);
+      if (!this.local && !this.activationLink) void this.prepareActivation();
       if (!this.local) {
         try {
           const saved = JSON.parse(sessionStorage.getItem('six-save-'+this.code) || 'null');
@@ -121,6 +122,42 @@ class Sixpack extends LitElement {
       this.state.lead='bot0';
       this.refreshAvailable();
       this.publish();
+    }
+  }
+  private async prepareActivation() {
+    if (!crypto.subtle) return;
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(this.secret));
+    const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    this.activationLink=urlFor('activate',this.code)+'#tv='+hash;
+    this.activationQr=await QRCode.toDataURL(this.activationLink,{width:320,margin:4});
+    this.requestUpdate();
+  }
+  private readOrganizer(event: SubmitEvent): string | undefined {
+    event.preventDefault();
+    const key=String(new FormData(event.currentTarget as HTMLFormElement).get('organizer')).replace(/\s/g,'').toLowerCase();
+    if (/^[a-f0-9]{64}$/.test(key)) return key;
+    this.message='Füge den vollständigen Veranstalterschlüssel ein.';
+    this.requestUpdate();
+  }
+  private async activateFromPhone(event: SubmitEvent) {
+    const key=this.readOrganizer(event);
+    if (!key || this.activating) return;
+    const hash=new URLSearchParams(location.hash.slice(1)).get('tv') || '';
+    if (!/^[a-f0-9]{64}$/.test(hash) || !/^[A-Z0-9]{4,12}$/.test(this.code)) {
+      this.message='Der Freischaltlink ist ungültig. Scanne den QR-Code am Fernseher erneut.';
+      this.requestUpdate();return;
+    }
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),10000);
+    this.activating=true;this.message='Fernseher wird freigeschaltet …';this.requestUpdate();
+    try {
+      await activateTv(this.code,hash,key,controller.signal);
+      this.message='TV-Raum freigeschaltet. Auf dem Fernseher erscheint jetzt der QR-Code für die Gäste.';
+    } catch (error) {
+      this.message=error instanceof Error && error.name!=='AbortError' && error.message!=='Failed to fetch'
+        ? error.message : 'Keine Verbindung zur Spielshow. Prüfe das Internet und versuche es erneut.';
+    } finally {
+      clearTimeout(timeout);this.activating=false;this.requestUpdate();
     }
   }
   disconnectedCallback() { super.disconnectedCallback(); clearInterval(this.clock); this.session?.close(); }
@@ -166,6 +203,7 @@ class Sixpack extends LitElement {
   private receive(m: Message) {
     if (this.tv) {
       if (m.type==='transport-error') {
+        if (this.keyRequired && !this.organizerKey && String(m.message).includes('Veranstalterschlüssel')) return;
         this.message=String(m.message || 'Raumverbindung unterbrochen.');
         if (!this.connected && !this.local) {
           this.keyRequired=true;
@@ -623,12 +661,25 @@ class Sixpack extends LitElement {
     const s=this.state,c=s.card;
     const remaining=Math.max(0,Math.ceil((s.until-Date.now())/1000));
     const input=games[c?.game || '']?.[1];
-    if (this.keyRequired) return html`<main class="phone">${this.header()}<h1>Show öffnen.</h1>
-      <p>Der Veranstalterschlüssel öffnet den TV-Raum. Die Gäste treten danach per QR-Code bei.</p>
-      <form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.organizerKey=String(new FormData(e.target as HTMLFormElement).get('organizer')).trim().toLowerCase();this.message='Verbindung wird aufgebaut …';this.unlock();this.openSession();this.requestUpdate();}}>
-        <label>Veranstalterschlüssel <input type="password" name="organizer" pattern="[A-Fa-f0-9]{64}" required autocomplete="off"></label>
-        <button class="primary">Raum öffnen</button><p role="status">${this.message}</p>
-      </form></main>`;
+    if (this.keyRequired) return html`<main class="stage">${this.header()}
+      <div class="lobby">
+        <section><h1>TV-Raum <em>freischalten.</em></h1>
+          <p>Scanne den QR-Code mit deinem Smartphone und füge dort den Veranstalterschlüssel ein. Danach zeigt der Fernseher den QR-Code für die Gäste.</p>
+          <details>
+            <summary>Schlüssel an diesem Gerät eingeben</summary>
+            ${this.organizerForm(event=>{
+              const key=this.readOrganizer(event);
+              if (!key) return;
+              this.organizerKey=key;this.message='Verbindung wird aufgebaut …';this.unlock();this.openSession();this.requestUpdate();
+            },'Raum öffnen')}
+          </details>
+          <p role="status">${this.message}</p>
+        </section>
+        <aside class="join-panel">${this.activationQr ? html`<img width="280" height="280" alt="QR-Code zum Freischalten" src=${this.activationQr}>`:nothing}
+          ${this.activationLink ? html`<a href=${this.activationLink}>Freischaltlink</a>`:nothing}
+        </aside>
+      </div>
+    </main>`;
     return html`<main class="stage ${this.bots ? 'sim-stage' : ''}">${this.header()}
     ${s.phase==='lobby' ? html`<div class="lobby">
       <section><span class="kicker"><i></i> DIE SHOW BEGINNT GLEICH</span><h1>Rein in<br> die <em>Runde.</em></h1><p>Scanne den QR-Code mit deinem Smartphone.</p><div class="roster">${s.players.map(p=>this.badge(p))}</div><p class="muted">${s.players.length} von 12 Plätzen · mindestens 3 Spieler</p>
@@ -748,7 +799,22 @@ class Sixpack extends LitElement {
     context.imageSmoothingEnabled=false;
     context.drawImage(thumbnail,0,0,canvas.width,canvas.height);
   }
-  render() { return this.tv ? this.tvView() : this.screen==='phone' ? this.phoneView() : this.home(); }
+  private organizerForm(submit: (event: SubmitEvent)=>void, label: string) {
+    return html`<form @submit=${submit} novalidate>
+      <label>Veranstalterschlüssel <input type="password" name="organizer" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <button class="primary" ?disabled=${this.activating}>${label}</button>
+    </form>`;
+  }
+  private activateView() {
+    const active=this.message.startsWith('TV-Raum freigeschaltet');
+    return html`<main class="phone">${this.header()}<h1>TV-Raum öffnen.</h1>
+      <p>Raum ${this.code}</p>
+      ${active ? html`<a class="primary" href=${urlFor('join',this.code)}>Selbst mitspielen</a>`
+        : this.organizerForm(event=>void this.activateFromPhone(event),'TV freischalten')}
+      <p role="status">${this.message}</p>
+    </main>`;
+  }
+  render() { return this.screen==='activate' ? this.activateView() : this.tv ? this.tvView() : this.screen==='phone' ? this.phoneView() : this.home(); }
 }
 customElements.define('sixpack-app',Sixpack);
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

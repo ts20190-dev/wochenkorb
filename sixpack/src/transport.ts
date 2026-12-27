@@ -282,3 +282,11 @@ export function connect(
     },
   }
 }
+
+export function activateTv(code: string, fingerprint: string, organizer: string, signal?: AbortSignal): Promise<boolean> {
+  return rpc<boolean>('sixpack_activate_tv', {
+    p_code: code,
+    p_tv_hash: fingerprint,
+    p_organizer: organizer,
+  }, signal)
+}
