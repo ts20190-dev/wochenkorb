@@ -230,6 +230,7 @@ class Sixpack extends LitElement {
   }
   private receive(m: Message) {
     if (this.tv) {
+      if (this.mobileHost && m.id===this.playerId) return;
       if (m.type==='transport-error') {
         if (this.keyRequired && !this.organizerKey && String(m.message).includes('Veranstalterschlüssel')) return;
         this.message=String(m.message || 'Raumverbindung unterbrochen.');
