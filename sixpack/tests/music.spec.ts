@@ -33,7 +33,7 @@ test('plays an imported TV track without exposing its metadata before reveal', a
   await page.getByText('Ton und eigene Musik', { exact: true }).click();
   await page.getByRole('button', { name: 'Ton und Moderation aktivieren' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-played', '1');
-  await page.locator('input[type=file]').setInputFiles([
+  await page.getByLabel('Audiodateien auf diesem TV auswählen').setInputFiles([
     { name: 'Prüfband - Testaufnahme (1998).wav', mimeType: 'audio/wav', buffer: silentWav() },
   ]);
   await expect(page.getByRole('status')).toContainText('1 Titel geladen');
@@ -62,7 +62,7 @@ test('Zeitspur plays unpublished tracks and grows to a scored, sorted board', as
   await tv.getByText('Ton und eigene Musik', { exact: true }).click();
   await tv.getByRole('button',{name:'Ton und Moderation aktivieren'}).click();
   await expect(tv.locator('html')).toHaveAttribute('data-played','1');
-  await tv.locator('input[type=file]').setInputFiles([
+  await tv.getByLabel('Audiodateien auf diesem TV auswählen').setInputFiles([
     { name: 'Band - Bandprobe A (1998).wav', mimeType: 'audio/wav', buffer: silentWav() },
     { name: 'Band - Bandprobe B (1998).wav', mimeType: 'audio/wav', buffer: silentWav() },
     { name: 'Band - Bandprobe C (2012).wav', mimeType: 'audio/wav', buffer: silentWav() },

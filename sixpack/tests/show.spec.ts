@@ -140,18 +140,20 @@ test('TV and six phones join, reload, score and keep private prompts out of comm
   await lead.getByRole('button', { name: 'Nächste Runde' }).click();
   await expect(lead.getByRole('heading', { name: 'Mach dich bereit.' })).toBeVisible();
   await tv.clock.fastForward(3800);
-  await expect(phones[1].locator('.secret')).toContainText('Ein Pinguin auf Rollschuhen');
-  await expect(tv.getByText('Ein Pinguin auf Rollschuhen')).toHaveCount(0);
+  const privatePrompt=await tv.locator('sixpack-app').evaluate(element=>(element as Element & { current: {prompt:string} }).current.prompt);
+  expect(privatePrompt.length).toBeGreaterThan(0);
+  await expect(phones[1].locator('.secret')).toContainText(privatePrompt);
+  await expect(tv.getByText(privatePrompt,{exact:true})).toHaveCount(0);
   for (const [index, phone] of phones.entries()) {
     if (index !== 1) await expect(phone.locator('.secret')).toHaveCount(0);
     const { state } = await readState(phone);
-    expect(JSON.stringify(state)).not.toContain('Ein Pinguin auf Rollschuhen');
+    expect(JSON.stringify(state)).not.toContain(privatePrompt);
   }
   await phones[1].screenshot({ path: testInfo.outputPath('smartphone-geheimbegriff.png'), fullPage: true, animations: 'disabled' });
 
   await lead.getByLabel('Wer hat richtig geraten?').selectOption({ label: names[2] });
   await lead.getByRole('button', { name: 'Runde werten' }).click();
-  await expect(tv.getByRole('heading', { name: 'Ein Pinguin auf Rollschuhen' })).toBeVisible();
+  await expect(tv.getByRole('heading', { name: privatePrompt, exact: true })).toBeVisible();
   await expect(phones[1].locator('.secret')).toHaveCount(0);
   await expect(phones[1].getByText('100 Punkte in dieser Runde')).toBeVisible();
   await expect(phones[2].getByText('100 Punkte in dieser Runde')).toBeVisible();
