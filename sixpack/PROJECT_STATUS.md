@@ -1,6 +1,6 @@
 # Projektstand
 
-SIXPACK liegt als Lit/Vite-PWA mit deutschem TV- und Smartphone-Interface vor. Der produktive Browser-Build und die persönliche Cloud-Vorschau sind verfügbar. Die Cloud-Vorschau enthält den Simulator mit sechs Bots.
+SIXPACK liegt als Lit/Vite-PWA mit deutschem TV- und Smartphone-Interface vor. Der produktive Browser-Build ist auf GitHub Pages verfügbar. Der Simulator bleibt auf der Startseite aufrufbar.
 
 ## Implementiert
 
@@ -13,7 +13,7 @@ SIXPACK liegt als Lit/Vite-PWA mit deutschem TV- und Smartphone-Interface vor. D
 
 ## Bereitstellung
 
-SIXPACK wird im Wochenkorb-Repository unter `sixpack/` gemeinsam mit der bestehenden Pages-Seite gebaut. Die vorgesehene URL ist [SIXPACK](https://ts20190-dev.github.io/wochenkorb/sixpack/). Beide Apps nutzen dasselbe Supabase-Projekt. SIXPACK verwendet ein eigenes privates Datenbankschema und eigene RPC-Namen.
+SIXPACK wird im Wochenkorb-Repository unter `sixpack/` gemeinsam mit der bestehenden Pages-Seite gebaut. Die öffentliche URL ist [SIXPACK](https://ts20190-dev.github.io/wochenkorb/sixpack/). Beide Apps nutzen dasselbe Supabase-Projekt. SIXPACK verwendet ein eigenes privates Datenbankschema und eigene RPC-Namen.
 
 
 ## Inhalt und Prüfung
@@ -21,5 +21,7 @@ SIXPACK wird im Wochenkorb-Repository unter `sixpack/` gemeinsam mit der bestehe
 - 32 definierte Spielvarianten. Persönliche Spielrunden benötigen Beiträge aus dem Raum. Musikrunden benötigen lokale Audiodateien mit den passenden Metadaten.
 - 598 Produktionskarten im getrennten Privatpaket, darunter 123 Wissensfragen inklusive 65 Musikfragen, 35 Schätzfragen, 44 Film- und Nostalgiefragen sowie 180 Begriffe. Die gewünschten Ausbauzahlen wurden noch nicht erreicht.
 - Der Produktionsbuild und die Katalogprüfung waren erfolgreich. Chromium spielte eine vollständige 120-Minuten-Simulation mit beschleunigter Uhr durch. Ein separater Test mit sechs Smartphone-Seiten prüfte QR-Raum, Wiederbeitritt, Privatnachrichten, Joker, Auswertung und Finale. Der Dateiimport mit echter Audio-Wiedergabe wurde ebenfalls in Chromium geprüft.
-- Die SQL-Berechtigungstests und die Mehrspieler-Synchronisierung wurden lokal mit PGlite geprüft. Die Supabase-WebSocket-Verbindung auf einem bereitgestellten Projekt und Amazon Fire TV Silk stehen zur Abnahme aus.
+- Die SQL-Berechtigungstests und die Mehrspieler-Synchronisierung wurden lokal mit PGlite geprüft. Die SQL-Berechtigungstests bestanden auch auf dem gehosteten Projekt. Der Live-Test auf GitHub Pages bestätigte Beitritt in sechs getrennten Chromium-Sitzungen, Wiederbeitritt, vertrauliche Antworten, Auswertung und Finale. Der Browser erhielt Antworten über die Supabase-WebSocket-Verbindung. Amazon Fire TV Silk steht zur Geräteabnahme aus.
 - Der Wikidata-Import wurde mit einem simulierten HTTP-Datensatz getestet. Ein Live-Lauf war in der Entwicklungsumgebung netzwerkseitig gesperrt.
+
+Der Workflow für die geplanten Wikidata-Importe benötigt das Repository-Secret `SIXPACK_DATABASE_URL`. Der verbundene GitHub-Zugang kann Repository-Secrets nicht verwalten. Der Erstkatalog wurde direkt und privat nach Supabase importiert.

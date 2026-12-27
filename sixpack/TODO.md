@@ -4,7 +4,8 @@
 
 - [x] Wochenkorb als gemeinsamen Pages-Host einrichten.
 - [x] SIXPACK-Migration im vorhandenen Supabase-Projekt anwenden.
-- [ ] Öffentliche Pages-URL und Live-Mehrspieler prüfen.
+- [x] Öffentliche Pages-URL und Live-Mehrspieler mit sechs Browser-Sitzungen prüfen.
+- [ ] Repository-Secret für die geplanten Katalogimporte über GitHub hinterlegen.
 - [ ] Öffentliche URL auf echtem Fire TV Silk öffnen und mit sechs Smartphones inklusive Realtime-Reconnect testen.
 
 ## Inhalt und Spielbetrieb
