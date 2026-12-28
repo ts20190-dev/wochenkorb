@@ -22,6 +22,10 @@ Im TV-Raum **Ton und eigene Musik** öffnen, Ton aktivieren und eigene Audiodate
 
 Die Spielleitung startet **Zeitspur · Musikshow** am Handy. Ein Titel bildet den Startpunkt. Danach spielt der TV immer einen weiteren Ausschnitt. Alle wählen auf dem Handy dessen Platz vor, nach oder zwischen den bereits aufgedeckten Songs. Bei gleichem Jahr gelten beide angrenzenden Plätze. In der Auflösung wandert der Titel mit Jahr und Interpret auf die gemeinsame Zeitspur. Die Spielleitung kann die Hörprobe einmal je Runde wiederholen. Die Show geht bis zur gewählten Zeit oder bis die verfügbaren Songs gespielt sind.
 
+## Musik und Film in der Partyshow
+
+Die normale **Partyshow · mit Musik & Film** beginnt mit einem Songrätsel und einem Filmrätsel. Danach kommen beide Kategorien regelmäßig zwischen anderen Spielen wieder. Eigene Musik- und Videodateien haben in ihrer Kategorie Vorrang. Ohne passende Datei erscheinen pro Titel bis zu vier Hinweise. Nach jedem Hinweis könnt ihr tippen. Ein früher Treffer bringt mehr Punkte.
+
 ## Clip-Duell spielen
 
 Lade eigene Songs unter **Ton und eigene Musik** und Videos unter **Eigene Filme fürs Clip-Duell**. Für Filmdateien eignet sich MP4 mit H.264. Der TV spielt die Videos stumm ab. Bei jedem Titel kannst du den Start des Ausschnitts in Sekunden setzen. Bei Filmen kannst du auch alternative Titel hinterlegen, etwa den Originaltitel.

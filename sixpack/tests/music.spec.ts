@@ -79,7 +79,7 @@ test('Zeitspur plays unpublished tracks and grows to a scored, sorted board', as
     phones.push(phone);
   }
   const lead=phones[0];
-  await expect(lead.getByLabel('Spielabend')).toHaveValue('music');
+  await lead.getByLabel('Spielabend').selectOption('music');
   await lead.getByRole('button',{name:/Show starten/}).click();
 
   let matchedYear=false;
@@ -110,7 +110,7 @@ test('Zeitspur plays unpublished tracks and grows to a scored, sorted board', as
   await expect(tv.getByText('SIEGEREHRUNG',{exact:true})).toBeVisible();
 });
 
-test('Clip-Duell alternates private audio and film, with longer clues paying fewer points', async ({ context, page: tv }) => {
+test('Partyshow opens with local audio and film, with longer clues paying fewer points', async ({ context, page: tv }) => {
   await tv.addInitScript(() => {
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () {
@@ -141,7 +141,7 @@ test('Clip-Duell alternates private audio and film, with longer clues paying few
     await expect(page.getByRole('heading',{name:'In der Runde.'})).toBeVisible();
     phones.push(page);
   }
-  await expect(phones[0].getByLabel('Spielabend')).toHaveValue('clips');
+  await expect(phones[0].getByLabel('Spielabend')).toHaveValue('mix');
   await phones[0].getByRole('button',{name:/Show starten/}).click();
   await expect(tv.getByText('RUNDE 01 · Song erkennen')).toBeVisible();
   await tv.clock.fastForward(3800);

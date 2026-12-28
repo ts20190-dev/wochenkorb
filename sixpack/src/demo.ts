@@ -1,5 +1,7 @@
 import type { Card } from './engine';
+import { demoMedia } from './demo-media';
 export const demo: Card[] = [
+  ...demoMedia,
   {id:'q1',game:'quiz',prompt:'Welches Element hat das chemische Symbol Sn?',options:['Silber','Zinn','Natrium','Stickstoff'],answer:1,explanation:'Sn steht für das lateinische Stannum.'},
   {id:'q2',game:'quiz',prompt:'In welcher Stadt steht die Alte Pinakothek?',options:['Hamburg','Köln','Dresden','München'],answer:3},
   {id:'q3',game:'estimate',prompt:'Wie viele Tasten hat ein modernes Standardklavier?',answer:88},

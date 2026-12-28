@@ -25,7 +25,7 @@ test('phone host invites guests, plays a film and earns points as a player', asy
     guests.push(phone);
   }
   await expect(host.getByText('3 von 12 Plätzen besetzt.')).toBeVisible();
-  await expect(host.getByLabel('Spielabend')).toHaveValue('clips');
+  await host.getByLabel('Spielabend').selectOption('clips');
   await host.getByRole('button',{name:/Show starten/}).click();
   await expect(host.getByRole('heading',{name:'Mach dich bereit.'})).toBeVisible();
   await host.clock.fastForward(3800);

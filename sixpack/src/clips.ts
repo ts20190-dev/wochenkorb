@@ -5,11 +5,9 @@ export const clipSteps = [
   { seconds: 8, points: 100, window: 17 },
 ] as const;
 
-export interface ClipSource {
-  id: string;
-  start: number;
-  aliases: string[];
-}
+export type ClipSource = { aliases: string[] } & (
+  { id: string; start: number } | { clues: [string, string, string, string] }
+);
 
 export interface ClipGuess {
   stage: number;

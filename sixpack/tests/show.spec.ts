@@ -53,9 +53,11 @@ test('six bots play a complete two-hour show', async ({ page }, testInfo) => {
   }
 
   expect([...phases]).toEqual(expect.arrayContaining(['ready', 'play', 'reveal']));
-  expect(firstRounds.get(1)).toBe('likely');
-  expect(['reflex','stop','stroop','memory']).toContain(firstRounds.get(2));
-  expect(['charades','draw','taboo','mission']).toContain(firstRounds.get(3));
+  expect(firstRounds.get(1)).toBe('clip-song');
+  expect(firstRounds.get(2)).toBe('clip-film');
+  expect(firstRounds.get(3)).toBe('likely');
+  expect(['reflex','stop','stroop','memory']).toContain(firstRounds.get(4));
+  expect(['charades','draw','taboo','mission']).toContain(firstRounds.get(6));
   expect(games.size).toBeGreaterThanOrEqual(12);
   expect([...games].filter(game=>['funny','quiz','estimate','film','nostalgia','timeline','risk','boolean','higher','image'].includes(game))).toEqual([]);
   expect(snapshot.now).toBeGreaterThanOrEqual(started.state.showUntil);
@@ -77,10 +79,18 @@ test('step-by-step simulator keeps the question visible while reading and after 
   await expect(page.locator('.roundhead')).toContainText('RUNDE 01');
   await page.clock.fastForward(3800);
   const question=page.locator('.question h1');
-  await expect(question).toContainText(/^Wer /);
+  await expect(question).toHaveText('Welcher Song ist das?');
   const prompt=await question.innerText();
   await page.clock.fastForward(90000);
   await expect(question).toHaveText(prompt);
+  await expect(page.locator('.media-hints li')).toHaveCount(1);
+  for (let hints=2; hints<=4; hints++) {
+    await page.getByRole('button',{name:'Bots antworten lassen'}).click();
+    await expect(page.locator('.media-hints li')).toHaveCount(hints);
+    const {state}=await readState(page);
+    expect(state.card).not.toHaveProperty('answer');
+    expect(state.card).not.toHaveProperty('clip');
+  }
   await page.getByRole('button',{name:'Bots antworten lassen'}).click();
   await expect(page.getByText('AUFLÖSUNG',{exact:true})).toBeVisible();
   await expect(page.locator('.sim-prompt')).toHaveText(prompt);
@@ -88,7 +98,7 @@ test('step-by-step simulator keeps the question visible while reading and after 
   await page.clock.fastForward(20000);
   await expect(page.locator('.sim-prompt')).toHaveText(prompt);
   await page.getByRole('button',{name:'Weiter',exact:true}).click();
-  await expect(page.locator('.roundhead')).toContainText('RUNDE 02');
+  await expect(page.locator('.roundhead')).toContainText('RUNDE 02 · Film erkennen');
 });
 
 test('Bluff still offers anonymous voting without the punchline game', async ({page}) => {
