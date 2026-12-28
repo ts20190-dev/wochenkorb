@@ -197,7 +197,7 @@ class Sixpack extends LitElement {
     } catch { this.message='Fragenkatalog nicht erreichbar. Die App versucht es erneut.'; this.requestUpdate(); }
   }
   private refreshAvailable() {
-    this.state.available = [...new Set([...this.catalog,...this.partyCards,...runtimeCards()].map(c=>c.game))];
+    this.state.available = [...new Set([...this.catalog,...this.partyCards,...runtimeCards()].map(c=>c.game).filter(game=>game!=='funny'))];
     const tracks = this.music?.remainingTracks.filter(track =>
       !this.musicCategory || matchesMusicCategory(track, this.musicCategory)) ?? [];
     const years = new Set(tracks.flatMap(track => track.year === undefined ? [] : [track.year]));
@@ -368,15 +368,15 @@ class Sixpack extends LitElement {
   private next(preferred?: string) {
     const s=this.state;
     const cards=[...this.catalog,...this.partyCards,...runtimeCards(s.round)];
-    const eligible = cards.filter(c=>games[c.game] && (!c.adult || s.mode==='adult'));
+    const eligible = cards.filter(c=>games[c.game] && c.game!=='funny' && (!c.adult || s.mode==='adult'));
     const musicModes=s.available.filter(x=>x.startsWith('music-'));
     const partyMode=['mix','adult','family'].includes(s.mode);
     const partyRounds=[
       ['likely','vote','personal'],
-      ['funny','bluff'],
-      ['charades','draw','taboo','mission'],
       ['reflex','stop','stroop','memory'],
-      ['majority','dilemma','undercover','quote','truths'],
+      ['charades','draw','taboo','mission'],
+      ['bluff','undercover','quote','truths'],
+      ['majority','dilemma'],
     ];
     const partyGames=partyRounds.flat();
     const triviaGames=['quiz','estimate','boolean','higher','timeline','film','nostalgia','risk','image'];
@@ -691,7 +691,7 @@ class Sixpack extends LitElement {
     </div>`;
   }
   private gamePicker(cmd: string) {
-    const options=this.state.available.filter(g=>g in games);
+    const options=this.state.available.filter(g=>g in games && g!=='funny');
     return html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();const d=new FormData(e.target as HTMLFormElement);this.send(cmd,{...this.settings,game:String(d.get('game'))});}}><label>Spiel <select name="game">${options.map(g=>html`<option value=${g}>${games[g][0]}</option>`)}</select></label><button class="primary" ?disabled=${!options.length || this.state.players.length<3}>${cmd==='start'?'Show starten':'Nächste Runde'}</button></form>`;
   }
   private offsetInput(game: string,id: string) {

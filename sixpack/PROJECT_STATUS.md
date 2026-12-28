@@ -24,9 +24,9 @@ Das Clip-Duell spielt lokale Audio- und Videodateien in vier Stufen von 1, 2, 4 
 
 Zeitspur ist die automatische Musikshow für lokale Audiodateien. Jeder neue Song wird einzeln gehört, eingeordnet und nach der Abstimmung in die gemeinsame Zeitleiste aufgenommen.
 
-Die Partyshow ist die Standardauswahl. Sie startet mit einer Abstimmung über die eigene Runde und wechselt zwischen Pointen, Bühnenaufgaben, Reaktionsspielen und Dilemmata. Klassische Wissensfragen gibt es im separaten Quizabend und in der freien Auswahl. 92 zusätzliche Karten liegen im privaten Produktionskatalog, darunter zehn Beiträge für den 18+-Modus.
+Die Partyshow ist die Standardauswahl. Sie startet mit einer Abstimmung über die eigene Runde und einem Reaktionsspiel. Danach folgen Bühnenaufgaben, Bluff oder Undercover und Dilemmata. Klassische Wissensfragen gibt es im separaten Quizabend und in der freien Auswahl. 92 zusätzliche Karten liegen im privaten Produktionskatalog, darunter zehn Beiträge für den 18+-Modus.
 
-- 35 definierte Spielvarianten. Persönliche Spielrunden benötigen Beiträge aus dem Raum. Musikrunden benötigen lokale Audiodateien mit den passenden Metadaten.
+- 34 auswählbare Spielvarianten. Persönliche Spielrunden benötigen Beiträge aus dem Raum. Musikrunden benötigen lokale Audiodateien mit den passenden Metadaten.
 - 690 Produktionskarten im getrennten Privatpaket, darunter 123 Wissensfragen inklusive 65 Musikfragen, 35 Schätzfragen, 44 Film- und Nostalgiefragen sowie 180 Begriffe. Die gewünschten Ausbauzahlen wurden noch nicht erreicht.
 - Der Produktionsbuild und die Katalogprüfung waren erfolgreich. Chromium spielte eine vollständige 120-Minuten-Simulation mit beschleunigter Uhr durch. Ein separater Test mit sechs Smartphone-Seiten prüfte QR-Raum, Wiederbeitritt, Privatnachrichten, Joker, Auswertung und Finale. Der Dateiimport mit echter Audio-Wiedergabe wurde ebenfalls in Chromium geprüft.
 - Die SQL-Berechtigungstests und die Mehrspieler-Synchronisierung wurden lokal mit PGlite geprüft. Die SQL-Berechtigungstests bestanden auch auf dem gehosteten Projekt. Der Live-Test auf GitHub Pages bestätigte Beitritt in sechs getrennten Chromium-Sitzungen, Wiederbeitritt, vertrauliche Antworten, Auswertung und Finale. Der Browser erhielt Antworten über die Supabase-WebSocket-Verbindung. Amazon Fire TV Silk steht zur Geräteabnahme aus.
