@@ -32,7 +32,7 @@ export interface Player {
   favorite?: string;
 }
 export type Phase = 'lobby' | 'ready' | 'play' | 'vote' | 'reveal' | 'final';
-export type Input = 'choice' | 'number' | 'sort' | 'person' | 'text' | 'stage' | 'reflex' | 'stop' | 'memory';
+export type Input = 'choice' | 'number' | 'sort' | 'person' | 'text' | 'stage' | 'reflex' | 'stop' | 'memory' | 'target';
 export const games: Record<string, [string, Input, string]> = {
   quiz: ['Allgemeinwissen', 'choice', 'Wählt die richtige Antwort auf eurem Handy.'],
   estimate: ['Schätz mal!', 'number', 'Die kleinste Abweichung gewinnt.'],
@@ -52,6 +52,7 @@ export const games: Record<string, [string, Input, string]> = {
   quote: ['Wer hat das gesagt?', 'person', 'Findet heraus, von wem der eingeblendete Satz stammt.'],
   truths: ['Zwei Wahrheiten, eine Lüge', 'choice', 'Zwei Aussagen stimmen, eine ist erfunden. Findet die Lüge.'],
   undercover: ['Undercover', 'person', 'Gebt reihum Hinweise zum Geheimwort. Ratet dann, wer ein anderes Wort hatte.'],
+  target: ['Zieljagd', 'target', 'Tippt acht Sekunden lang auf das leuchtende Feld. Jeder Treffer bringt Punkte.'],
   reflex: ['Reaktionsduell', 'reflex', 'Wartet auf LOS. Ein Frühstart zählt als Fehlversuch.'],
   stop: ['Genau zehn', 'stop', 'Startet eure Uhr und stoppt sie möglichst genau nach zehn Sekunden.'],
   stroop: ['Farbe schlägt Wort', 'choice', 'Wählt die Schriftfarbe. Der Wortlaut soll euch ablenken.'],
@@ -96,10 +97,12 @@ export interface GameState {
   reveal?: { answer: string; explanation: string; awards: Record<string, number>; responses: Record<string, string>; mediaSearchTerms?: string[] };
   available: string[];
 }
+export const targetSeconds=8;
+export const maxTargetHits=80;
 export const avatars = ['🪩', '🦊', '🤖', '🐸', '👾', '🦄', '🐙', '🦥', '🐯', '🐲', '😎', '👻'];
 export const colors = ['#fa66bc', '#8e8bff', '#58e8c1', '#ffce67', '#5bcaff', '#ff827b'];
 const normalized = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-export function tally(card: Card, entries: Record<string, Entry>, starts: number): Record<string, number> {
+export function tally(card: Card, entries: Record<string, Entry>, starts: number, solo=false): Record<string, number> {
   const submitted = Object.entries(entries);
   const input = games[card.game]?.[1];
   const smallerIsBetter = input === 'number' || input === 'stop' || input === 'reflex';
@@ -118,7 +121,10 @@ export function tally(card: Card, entries: Record<string, Entry>, starts: number
   return Object.fromEntries(scores.map(({ id, entry, metric }) => {
     const wins = smallerIsBetter ? Number.isFinite(best) && metric === best : metric === best && metric > 0;
     const stake=entry.stake ?? 0;
-    const points = card.game === 'risk' ? (wins ? 2*stake : -stake) : wins && (!earliest || entry.at === first) ? 100 : 0;
+    const points = input==='target' ? Number(entry.value)*10
+      : solo && input==='reflex' ? Math.max(0,300-Math.round(metric/4))
+      : solo && input==='stop' ? Math.max(0,200-Math.round(metric/25))
+      : card.game === 'risk' ? (wins ? 2*stake : -stake) : wins && (!earliest || entry.at === first) ? 100 : 0;
     return [id, points * (entry.boost && points > 0 ? 2 : 1)];
   }));
 }
@@ -129,6 +135,7 @@ export function runtimeCards(round=0): Card[] {
   const word=options[(ink+1+Math.floor(Math.random()*3))%options.length];
   const sequence=String(Math.floor(1000000+Math.random()*9000000));
   return [
+    {id:'target-'+round,game:'target',prompt:'Trefft das leuchtende Feld!',duration:25},
     {id:'reflex-'+round,game:'reflex',prompt:'Wartet auf das Startsignal.',duration:15},
     {id:'stop-'+round,game:'stop',prompt:'Stoppt bei genau zehn Sekunden.',answer:10000,duration:25},
     {id:'stroop-'+round,game:'stroop',prompt:word.toUpperCase(),options,ink:inks[ink],answer:ink,duration:12},

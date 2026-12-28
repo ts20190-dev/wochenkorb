@@ -169,6 +169,12 @@ test('Partyshow opens with local audio and film, with longer clues paying fewer 
   await guess(2,'Testmelodie');
   await tv.clock.fastForward(17100);
   await expect(tv.getByRole('heading',{name:'Testmelodie'})).toBeVisible();
+  const link=tv.getByRole('link',{name:'Auf YouTube suchen'});
+  await expect(link).toBeVisible();
+  const youtube=new URL((await link.getAttribute('href'))!);
+  expect(youtube.origin).toBe('https://www.youtube.com');
+  expect(youtube.searchParams.get('search_query')).toContain('Testmelodie');
+
   const totals=await tv.locator('sixpack-app').evaluate(element=>(element as any).state.players.map((player:{points:number})=>player.points));
   expect(totals).toEqual([400,300,100]);
 

@@ -53,13 +53,13 @@ test('six bots play a complete two-hour show', async ({ page }, testInfo) => {
   }
 
   expect([...phases]).toEqual(expect.arrayContaining(['ready', 'play', 'reveal']));
-  expect(firstRounds.get(1)).toBe('clip-song');
-  expect(firstRounds.get(2)).toBe('clip-film');
+  expect(firstRounds.get(1)).toBe('target');
+  expect(firstRounds.get(2)).toBe('charades');
   expect(firstRounds.get(3)).toBe('likely');
   expect(['reflex','stop','stroop','memory']).toContain(firstRounds.get(4));
-  expect(['charades','draw','taboo','mission']).toContain(firstRounds.get(6));
+  expect(['draw','taboo','mission']).toContain(firstRounds.get(6));
   expect(games.size).toBeGreaterThanOrEqual(12);
-  expect([...games].filter(game=>['funny','quiz','estimate','film','nostalgia','timeline','risk','boolean','higher','image'].includes(game))).toEqual([]);
+  expect([...games].filter(game=>['funny','bluff','quiz','estimate','film','nostalgia','timeline','risk','boolean','higher','image','clip-song','clip-film'].includes(game))).toEqual([]);
   expect(snapshot.now).toBeGreaterThanOrEqual(started.state.showUntil);
   expect(snapshot.now - started.state.showUntil).toBeLessThan(90_000);
   expect(snapshot.state.round).toBeGreaterThan(40);
@@ -79,35 +79,18 @@ test('step-by-step simulator keeps the question visible while reading and after 
   await expect(page.locator('.roundhead')).toContainText('RUNDE 01');
   await page.clock.fastForward(3800);
   const question=page.locator('.question h1');
-  await expect(question).toHaveText('Welcher Song ist das?');
+  await expect(question).toHaveText('Trefft das leuchtende Feld!');
   const prompt=await question.innerText();
   await page.clock.fastForward(90000);
   await expect(question).toHaveText(prompt);
-  await expect(page.locator('.media-hints li')).toHaveCount(1);
-  await expect(page.getByRole('link',{name:'Auf YouTube suchen'})).toHaveCount(0);
-  for (let hints=2; hints<=4; hints++) {
-    await page.getByRole('button',{name:'Bots antworten lassen'}).click();
-    await expect(page.locator('.media-hints li')).toHaveCount(hints);
-    const {state}=await readState(page);
-    expect(state.card).not.toHaveProperty('answer');
-    expect(state.card).not.toHaveProperty('clip');
-  }
   await page.getByRole('button',{name:'Bots antworten lassen'}).click();
   await expect(page.getByText('AUFLÖSUNG',{exact:true})).toBeVisible();
   await expect(page.locator('.sim-prompt')).toHaveText(prompt);
   await expect(page.locator('.sim-prompt')).toBeInViewport();
-  const {state: revealed}=await readState(page);
-  const link=page.getByRole('link',{name:'Auf YouTube suchen'});
-  await expect(link).toBeVisible();
-  await expect(link).toHaveAttribute('target','_blank');
-  const youtube=new URL((await link.getAttribute('href'))!);
-  expect(youtube.origin).toBe('https://www.youtube.com');
-  expect(youtube.searchParams.get('search_query')).toContain(revealed.reveal?.answer);
-
   await page.clock.fastForward(20000);
   await expect(page.locator('.sim-prompt')).toHaveText(prompt);
   await page.getByRole('button',{name:'Weiter',exact:true}).click();
-  await expect(page.locator('.roundhead')).toContainText('RUNDE 02 · Film erkennen');
+  await expect(page.locator('.roundhead')).toContainText('RUNDE 02 · Pantomime');
 });
 
 test('Bluff still offers anonymous voting without the punchline game', async ({page}) => {
