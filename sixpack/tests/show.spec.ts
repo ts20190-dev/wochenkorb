@@ -52,7 +52,7 @@ test('six bots play a complete two-hour show', async ({ page }, testInfo) => {
     snapshot = await readState(page);
   }
 
-  expect(phases).toEqual(new Set(['ready', 'play', 'vote', 'reveal']));
+  expect([...phases]).toEqual(expect.arrayContaining(['ready', 'play', 'reveal']));
   expect(firstRounds.get(1)).toBe('likely');
   expect(['reflex','stop','stroop','memory']).toContain(firstRounds.get(2));
   expect(['charades','draw','taboo','mission']).toContain(firstRounds.get(3));
@@ -89,6 +89,22 @@ test('step-by-step simulator keeps the question visible while reading and after 
   await expect(page.locator('.sim-prompt')).toHaveText(prompt);
   await page.getByRole('button',{name:'Weiter',exact:true}).click();
   await expect(page.locator('.roundhead')).toContainText('RUNDE 02');
+});
+
+test('Bluff still offers anonymous voting without the punchline game', async ({page}) => {
+  await page.clock.install();
+  await page.goto('/?simulate=1');
+  await page.getByLabel('Spielabend').selectOption('free');
+  const games=page.getByRole('combobox',{name:'Spiel',exact:true});
+  await games.selectOption('bluff');
+  await expect(games.getByRole('option',{name:'Beste Pointe',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:/Show starten/}).click();
+  await expect(page.locator('.roundhead')).toContainText('Bluff');
+  await page.clock.fastForward(3800);
+  await page.getByRole('button',{name:'Bots antworten lassen'}).click();
+  await expect(page.getByRole('heading',{name:'Stimmt jetzt ab'})).toBeVisible();
+  await page.getByRole('button',{name:'Bots abstimmen lassen'}).click();
+  await expect(page.getByText('AUFLÖSUNG',{exact:true})).toBeVisible();
 });
 
 test('TV and six phones join, reload, score and keep private prompts out of common state', async ({
