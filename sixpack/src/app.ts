@@ -52,6 +52,8 @@ class Sixpack extends LitElement {
   private activationQr = '';
   private activating = false;
   private bots = false;
+  private autoSimulation = false;
+  private get stepByStep() { return this.bots && !this.autoSimulation; }
   private wantsJoin = false;
   private name = '';
   private avatar = avatars[0];
@@ -311,14 +313,14 @@ class Sixpack extends LitElement {
     }
     if (cmd==='answer' && this.current?.clip && this.state.phase==='play') {
       const stage=this.state.clipStage;
-      if (stage===undefined || stage!==m.stage || this.state.round!==m.round || Date.now()>this.state.until || this.state.submitted.includes(id)) return;
+      if (stage===undefined || stage!==m.stage || this.state.round!==m.round || (!this.stepByStep && Date.now()>this.state.until) || this.state.submitted.includes(id)) return;
       const text=typeof m.value==='string' ? m.value.trim().slice(0,180) : '';
       if (!text) return;
       (this.clipGuesses[id] ||= []).push({stage,text});
       this.state.submitted.push(id);
       this.publish();return;
     }
-    if (cmd==='answer' && ['play','vote'].includes(this.state.phase) && m.round===this.state.round && !this.entries[id] && Date.now()<=this.state.until) {
+    if (cmd==='answer' && ['play','vote'].includes(this.state.phase) && m.round===this.state.round && !this.entries[id] && (this.stepByStep || Date.now()<=this.state.until)) {
       const input=games[this.current?.game || '']?.[1];
       const value=typeof m.value==='string' ? m.value.trim().slice(0,180) : '';
       if (!value) return;
@@ -551,7 +553,7 @@ class Sixpack extends LitElement {
       const rate=Object.values(awards).filter(n=>n>0).length/Math.max(1,s.players.length);
       this.pace=rate>=.75 ? Math.max(.65,this.pace-.1) : rate<.35 ? Math.min(1.3,this.pace+.1) : this.pace;
     }
-    const finale=s.showUntil-Date.now()<120000;
+    const finale=!this.stepByStep && s.showUntil-Date.now()<120000;
     if (finale && !clip) awards=Object.fromEntries(Object.entries(awards).map(([id,n])=>[id,n*2]));
     s.teamPoints ||= [0,0];
     for (const p of s.players) {
@@ -593,12 +595,13 @@ class Sixpack extends LitElement {
     const now=Date.now();
     if (this.tv) {
       const {phase,until,showUntil,mode}=this.state;
-      if (this.bots) this.botTick();
+      if (this.bots && !this.stepByStep) this.botTick();
       const seconds=Math.ceil((until-now)/1000);
-      if ((phase==='ready'||phase==='play') && seconds>0 && seconds<=3 && this.lastTick!==seconds) this.sound?.effect('tick');
+      if ((phase==='ready'||(phase==='play'&&!this.stepByStep)) && seconds>0 && seconds<=3 && this.lastTick!==seconds) this.sound?.effect('tick');
       this.lastTick=seconds;
       if (until && now>=until) {
         if (phase==='ready') this.play();
+        if (this.stepByStep) { this.requestUpdate();return; }
         if (phase==='play' && this.current?.clip && (this.state.clipStage ?? 0)<clipSteps.length-1) this.startClipStep((this.state.clipStage ?? 0)+1);
         else if (phase==='play' || phase==='vote') this.resolve();
         if (phase==='reveal' && now>=showUntil) this.finish();
@@ -608,11 +611,22 @@ class Sixpack extends LitElement {
     } else if (this.wantsJoin && !this.state.players.some(p=>p.id===this.playerId) && now-this.lastHello>4000) this.hello();
     if (this.code) this.requestUpdate();
   }
-  private botTick() {
+  private advanceSimulation() {
+    const {phase,clipStage}=this.state;
+    if (!this.stepByStep || (phase!=='play' && phase!=='vote')) return;
+    this.botTick(true);
+    if (this.state.phase!==phase) return;
+    if (phase==='play' && this.current?.clip && clipStage!==undefined && clipStage<clipSteps.length-1) {
+      this.startClipStep(clipStage+1);
+    } else {
+      this.resolve();
+    }
+  }
+  private botTick(force=false) {
     const s=this.state,c=this.current;
     if (!c || !['play','vote'].includes(s.phase)) return;
     const key=s.round+':'+s.phase+':'+s.clipStage;
-    if (key===this.lastBotKey || Date.now()-s.starts < 850) return;
+    if (key===this.lastBotKey || (!force && Date.now()-s.starts < 850)) return;
     this.lastBotKey=key;
     const input=games[c.game][1];
     if (input==='stage') {
@@ -667,7 +681,9 @@ class Sixpack extends LitElement {
     const clipsReady=this.state.available.some(game=>game.startsWith('clip-'));
     const mode=s.mode || (this.state.available.includes('clip-film') ? 'clips' : musicReady ? 'music' : clipsReady ? 'clips' : 'mix');
     return html`<div class="setup">
-      <label>Dauer <select .value=${String(s.duration)} @change=${(e:Event)=>s.duration=Number((e.target as HTMLSelectElement).value)}>${[30,60,90,120].map(n=>html`<option value=${String(n)} ?selected=${s.duration===n}>${n} Minuten</option>`)}</select></label>
+      ${this.bots ? html`<label>Simulation <select .value=${this.autoSimulation?'auto':'step'} @change=${(e:Event)=>{this.autoSimulation=(e.target as HTMLSelectElement).value==='auto';this.requestUpdate();}}>
+        <option value="step">Schritt für Schritt</option><option value="auto">Automatisch</option></select></label>`:nothing}
+      ${!this.stepByStep ? html`<label>Dauer <select .value=${String(s.duration)} @change=${(e:Event)=>s.duration=Number((e.target as HTMLSelectElement).value)}>${[30,60,90,120].map(n=>html`<option value=${String(n)} ?selected=${s.duration===n}>${n} Minuten</option>`)}</select></label>`:nothing}
       <label>Spielabend <select @change=${(e:Event)=>{s.mode=(e.target as HTMLSelectElement).value;this.requestUpdate();}}>${Object.entries({clips:'Clip-Duell · Musik & Film',music:'Zeitspur · Musikshow',mix:'Partyshow',adult:'Party ab 18',family:'Familienparty',nostalgia:'Nostalgieabend',trivia:'Quizabend',free:'Freie Spielauswahl'}).map(([v,n])=>html`<option value=${v} ?selected=${mode===v} ?disabled=${(v==='music'&&!musicReady)||(v==='clips'&&!clipsReady)}>${n}</option>`)}</select></label>
       <label>Wertung <select @change=${(e:Event)=>s.teams=(e.target as HTMLSelectElement).value}>${Object.entries({solo:'Jeder gegen jeden',fixed:'Feste Teams',rotate:'Wechselnde Teams'}).map(([v,n])=>html`<option value=${v} ?selected=${s.teams===v}>${n}</option>`)}</select></label>
       ${mode==='free' ? this.gamePicker('start') : html`<button class="primary" ?disabled=${this.state.players.length<3 || !this.state.available.length} @click=${()=>{this.unlock();this.send('start',{...s,mode});}}>Show starten <span>→</span></button>`}
@@ -883,9 +899,9 @@ class Sixpack extends LitElement {
       ${this.musicSettings()}
       ${this.filmSettings()}
     ` : s.phase==='final' ? this.podium() : html`
-    <section class="question"><div class="roundhead"><span class="kicker">RUNDE ${String(s.round).padStart(2,'0')} · ${games[c?.game || '']?.[0]}</span><b class="timer" aria-label="Sekunden verbleibend">${remaining}</b></div>
+    <section class="question"><div class="roundhead"><span class="kicker">RUNDE ${String(s.round).padStart(2,'0')} · ${games[c?.game || '']?.[0]}</span>${this.stepByStep && s.phase!=='ready' ? html`<span class="status">MANUELL</span>` : html`<b class="timer" aria-label="Sekunden verbleibend">${remaining}</b>`}</div>
     ${s.phase==='ready' ? html`<h1>${games[c?.game || '']?.[0]}</h1><p>${games[c?.game || '']?.[2]}</p>` :
-      s.phase==='reveal' ? html`<span class="kicker">AUFLÖSUNG</span><h1>${s.reveal?.answer || 'Eure Ergebnisse'}</h1><p>${s.reveal?.explanation}</p><div class="options">${s.players.filter(p=>s.reveal?.responses[p.id] || s.reveal?.awards[p.id]).map(p=>html`<div><b>${p.avatar} ${p.name}</b> ${s.reveal?.responses[p.id]} <strong>${s.reveal?.awards[p.id] ? (s.reveal.awards[p.id]>0?'+':'')+s.reveal.awards[p.id]:''}</strong></div>`)}</div>` :
+      s.phase==='reveal' ? html`${this.bots && c && input!=='stage' && c.game!=='undercover' ? html`<p class="sim-prompt">${c.prompt}</p>`:nothing}<span class="kicker">AUFLÖSUNG</span><h1>${s.reveal?.answer || 'Eure Ergebnisse'}</h1><p>${s.reveal?.explanation}</p><div class="options">${s.players.filter(p=>s.reveal?.responses[p.id] || s.reveal?.awards[p.id]).map(p=>html`<div><b>${p.avatar} ${p.name}</b> ${s.reveal?.responses[p.id]} <strong>${s.reveal?.awards[p.id] ? (s.reveal.awards[p.id]>0?'+':'')+s.reveal.awards[p.id]:''}</strong></div>`)}</div>` :
       html`<h1 style=${c?.game==='stroop'?'color:'+c.ink:''}>${s.phase==='vote'?'Stimmt jetzt ab':input==='reflex'?(Date.now()>=s.starts?'LOS!':'Warten …'):input==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':c?.prompt}</h1>
       ${this.clipProgress()}
       ${c?.game==='clip-film' ? this.filmFrame():nothing}
@@ -897,6 +913,7 @@ class Sixpack extends LitElement {
     ${c?.game==='music-line'?this.timelineBoard():nothing}
     <div class="roster standings">${[...s.players].sort((a,b)=>b.points-a.points).map(p=>this.badge(p,true))}</div>
     ${s.teams==='solo'?nothing:html`<p class="muted">Team Neon ${s.teamPoints?.[0] || 0} · Team Orbit ${s.teamPoints?.[1] || 0}</p>`}
+    ${this.stepByStep && (s.phase==='play' || s.phase==='vote') ? html`<button class="primary" @click=${()=>this.advanceSimulation()}>${s.phase==='vote'?'Bots abstimmen lassen':'Bots antworten lassen'}</button>`:nothing}
     ${this.bots && s.phase==='reveal' ? html`<div class="actions">${s.mode==='free'?this.gamePicker('next'):html`<button @click=${()=>this.send('next')}>Weiter</button>`}<button @click=${()=>this.send('finish')}>Finale anzeigen</button></div>`:nothing}
     </section>`}
     ${this.bots ? html`<details class="sim-phones" open><summary>Sechs Smartphone-Ansichten · Bots</summary><div class="phone-grid">${s.players.map(p=>html`<div class="mini-phone">${this.badge(p,true)}<strong>${s.phase==='lobby'?'Im Raum':s.phase==='ready'?'Bereit':s.phase==='final'?'Show beendet':s.submitted.includes(p.id)?'Antwort gespeichert':games[s.card?.game||'']?.[0]}</strong><small>${s.lead===p.id?'Spielleitung':'Spieler'}${s.phase==='play'?' · '+remaining+' s':''}</small>

@@ -25,6 +25,7 @@ test('six bots play a complete two-hour show', async ({ page }, testInfo) => {
   await expect(page.getByAltText('QR-Code zum Beitreten')).toBeVisible();
   await expect(page.locator('.mini-phone')).toHaveCount(6);
   await page.screenshot({ path: testInfo.outputPath('tv-simulator.png'), fullPage: true, animations: 'disabled' });
+  await page.getByLabel('Simulation').selectOption('auto');
   await page.getByLabel('Dauer').selectOption('120');
   await page.getByRole('button', { name: /Show starten/ }).click();
   await expect(page.locator('.roundhead')).toContainText('RUNDE 01');
@@ -65,6 +66,27 @@ test('six bots play a complete two-hour show', async ({ page }, testInfo) => {
   await expect(page.locator('.podium .person')).toHaveCount(6);
   await page.screenshot({ path: testInfo.outputPath('tv-finale.png'), fullPage: true, animations: 'disabled' });
   expect(pageErrors).toEqual([]);
+});
+
+test('step-by-step simulator keeps the question visible while reading and after reveal', async ({page}) => {
+  await page.clock.install();
+  await page.goto('/?simulate=1');
+  await expect(page.getByLabel('Simulation')).toHaveValue('step');
+  await page.getByRole('button',{name:/Show starten/}).click();
+  await expect(page.locator('.roundhead')).toContainText('RUNDE 01');
+  await page.clock.fastForward(3800);
+  const question=page.locator('.question h1');
+  await expect(question).toContainText(/^Wer /);
+  const prompt=await question.innerText();
+  await page.clock.fastForward(90000);
+  await expect(question).toHaveText(prompt);
+  await page.getByRole('button',{name:'Bots antworten lassen'}).click();
+  await expect(page.getByText('AUFLÖSUNG',{exact:true})).toBeVisible();
+  await expect(page.locator('.sim-prompt')).toHaveText(prompt);
+  await page.clock.fastForward(20000);
+  await expect(page.locator('.sim-prompt')).toHaveText(prompt);
+  await page.getByRole('button',{name:'Weiter',exact:true}).click();
+  await expect(page.locator('.roundhead')).toContainText('RUNDE 02');
 });
 
 test('TV and six phones join, reload, score and keep private prompts out of common state', async ({
