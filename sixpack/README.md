@@ -8,6 +8,10 @@ Der Pages-Workflow im Repository-Root erstellt beide Apps und liefert SIXPACK im
 
 Das folgende lokale Setup und die Schritte für ein eigenständiges Deployment funktionieren aus diesem Ordner.
 
+## Solo spielen
+
+Auf der Startseite **Alleine spielen** wählen. Das Solo-Spiel läuft direkt auf dem Gerät mit Song- und Filmrätseln, bei Bedarf auch mit eigenen Dateien. Wenn du bereits alleine in einem TV-Raum bist, tippe auf deinem verbundenen Handy **Solo starten**. In Solo-Runden kannst du den nächsten Hinweis direkt aufdecken. Sobald der Titel stimmt, werden deine Punkte angezeigt.
+
 ## Ohne Fernseher spielen
 
 Auf einem Smartphone **Ohne Fernseher spielen** wählen, den Veranstalterschlüssel einfügen und das eigene Spielerprofil anlegen. Unter **Mitspieler einladen** können die anderen den QR-Code scannen oder den Beitrittslink öffnen. Ab drei Personen kann der Gastgeber die Show starten und auf seinem Handy genauso antworten wie die Gäste.

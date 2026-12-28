@@ -25,9 +25,10 @@ type Message = Record<string, any>;
 
 class Sixpack extends LitElement {
   protected createRenderRoot() { return this; }
-  private screen = params.has('activate') ? 'activate' : params.has('join') ? 'phone' : params.has('simulate') ? 'sim' : params.has('host') ? 'host' : params.has('tv') ? 'tv' : 'home';
-  private code = (params.get('activate') || params.get('join') || params.get('host') || params.get('tv') || (this.screen === 'sim' ? 'SIM' + roomCode().slice(0,7) : '')).toUpperCase();
-  private mobileHost = this.screen === 'host';
+  private screen = params.has('activate') ? 'activate' : params.has('join') ? 'phone' : params.has('simulate') ? 'sim' : params.has('solo') ? 'solo' : params.has('host') ? 'host' : params.has('tv') ? 'tv' : 'home';
+  private code = (params.get('activate') || params.get('join') || params.get('host') || params.get('tv') || (['sim','solo'].includes(this.screen) ? 'SIM' + roomCode().slice(0,7) : '')).toUpperCase();
+  private soloDevice = this.screen === 'solo';
+  private mobileHost = this.screen === 'host' || this.soloDevice;
   private tv = this.mobileHost || this.screen === 'tv' || this.screen === 'sim';
   private local = this.code.startsWith('SIM');
   private playerId = '';
@@ -112,12 +113,16 @@ class Sixpack extends LitElement {
           }
         } catch { /* start with an empty room if browser storage was cleared */ }
       }
-      void QRCode.toDataURL(urlFor('join', this.code), { width:280,margin:2 }).then(qr => {this.qr=qr;this.requestUpdate();});
+      if (!this.soloDevice) void QRCode.toDataURL(urlFor('join', this.code), { width:280,margin:2 }).then(qr => {this.qr=qr;this.requestUpdate();});
     } else {
       this.secret = sessionStorage.getItem('six-token-'+this.code) || token();
       sessionStorage.setItem('six-token-'+this.code,this.secret);
     }
     if (this.mobileHost || !this.tv) this.loadPlayerProfile();
+    if (this.soloDevice) {
+      this.state.players=[playerFrom(this.playerId,'Du',avatars.includes(this.avatar)?this.avatar:avatars[0],colors.includes(this.color)?this.color:colors[0])];
+      this.state.lead=this.playerId;
+    }
     this.session = connect(this.code,this.secret,m => this.receive(m), online => {
       this.connected=online;
       if (online && this.tv) {
@@ -318,7 +323,9 @@ class Sixpack extends LitElement {
       if (!text) return;
       (this.clipGuesses[id] ||= []).push({stage,text});
       this.state.submitted.push(id);
-      this.publish();return;
+      if (this.state.mode==='solo' && clipResult([{stage,text}],this.current.clip.aliases).points>0) this.resolve();
+      else this.publish();
+      return;
     }
     if (cmd==='answer' && ['play','vote'].includes(this.state.phase) && m.round===this.state.round && !this.entries[id] && (this.stepByStep || Date.now()<=this.state.until)) {
       const input=games[this.current?.game || '']?.[1];
@@ -339,6 +346,12 @@ class Sixpack extends LitElement {
       return;
     }
     if (id!==this.state.lead) return;
+    if (cmd==='next-solo-clue' && this.state.mode==='solo' && this.current?.clip && this.state.phase==='play' && m.round===this.state.round && m.stage===this.state.clipStage) {
+      const stage=this.state.clipStage ?? 0;
+      if (stage<clipSteps.length-1) this.startClipStep(stage+1);
+      else this.resolve();
+      return;
+    }
     if (cmd==='skip-clip' && this.current?.clip && this.state.phase==='play' && m.round===this.state.round) this.resolve();
     if (cmd==='repeat-clip' && this.state.phase==='play' && m.round===this.state.round && this.state.replayClip && this.current?.game==='music-line') {
       this.state.replayClip=false;
@@ -346,12 +359,14 @@ class Sixpack extends LitElement {
       this.playTracks(this.current);
       this.publish();return;
     }
-    if (cmd==='start' && this.state.phase==='lobby' && this.state.players.length>=3 && this.state.available.length) {
+    if (cmd==='start' && this.state.phase==='lobby' && this.state.available.length) {
+      const solo=m.mode==='solo';
+      if (solo ? this.state.players.length!==1 : this.state.players.length<3) return;
       this.state.duration=[30,60,90,120].includes(Number(m.duration)) ? Number(m.duration) : 120;
       if (m.mode==='music' && !this.state.available.includes('music-line')) return;
       if (m.mode==='clips' && !this.state.available.some(game=>game.startsWith('clip-'))) return;
-      this.state.mode=['mix','free','music','clips','nostalgia','adult','family','trivia'].includes(m.mode) ? m.mode : 'mix';
-      this.state.teams=['fixed','rotate'].includes(m.teams) ? m.teams : 'solo';
+      this.state.mode=['solo','mix','free','music','clips','nostalgia','adult','family','trivia'].includes(m.mode) ? m.mode : 'mix';
+      this.state.teams=!solo && ['fixed','rotate'].includes(m.teams) ? m.teams : 'solo';
       this.state.showUntil=Date.now()+this.state.duration*60000;
       this.state.players.forEach((p,i)=>p.team=i%2);
       this.next(m.game);
@@ -402,13 +417,14 @@ class Sixpack extends LitElement {
     const clipGame=s.mode==='clips' ? clipModes.find(game=>game!==this.current?.game) || clipModes[0]
       : s.mode==='free' && clipModes.includes(preferred || '') ? preferred : undefined;
     let card=clipGame ? this.pickClip(clipGame) : musicGame ? this.pickMusic(musicGame) : undefined;
-    if (partyMode && group[0].startsWith('clip-')) {
-      for (const game of group) {
+    if (s.mode==='solo' || (partyMode && group[0].startsWith('clip-'))) {
+      const media=s.mode==='solo' ? partyRounds[s.round%2] : group;
+      for (const game of media) {
         card=this.pickPartyMedia(game);
         if (card) break;
       }
     }
-    if (s.mode==='clips' && !card) { this.finish(); return; }
+    if ((s.mode==='clips' || s.mode==='solo') && !card) { this.finish(); return; }
     if (s.mode==='music' && !card) { this.finish(); return; }
     card ||= shuffle(requested.filter(c=>!this.used.has(c.id)))[0] || shuffle(requested)[0];
     if (!card && partyMode) {
@@ -692,11 +708,12 @@ class Sixpack extends LitElement {
       <p>Erkennt Songs und Filme in wenigen Sekunden oder baut gemeinsam eine Zeitspur.</p>
       <div class="actions">${isConfigured ? html`<a class="primary" href=${urlFor('tv',roomCode())}>Spielraum erstellen <span>↗</span></a>` : nothing}
       ${isConfigured ? html`<a class="secondary" href=${urlFor('host',roomCode())}>Ohne Fernseher spielen <span>↗</span></a>`:nothing}
-      <a class=${isConfigured?'secondary':'primary'} href="?simulate=1">Simulator starten <span>↗</span></a></div>
+      <a class=${isConfigured?'secondary':'primary'} href="?solo=1">Alleine spielen <span>↗</span></a>
+      <a class="secondary" href="?simulate=1">Simulator starten <span>↗</span></a></div>
       ${isConfigured ? html`<form class="join-code" @submit=${(e:SubmitEvent)=>{e.preventDefault();const f=new FormData(e.target as HTMLFormElement);location.href=urlFor('join',String(f.get('code')).trim().toUpperCase());}}><label>Raumcode <input name="code" required pattern="[A-Za-z0-9]{5,12}" placeholder="Raumcode eingeben"></label><button>Beitreten</button></form>` : html`<p class="muted note">Der Simulator läuft mit sechs Bots. Online-Räume benötigen eine verbundene Supabase-Instanz.</p>`}
       ${this.historyView()}
       </section><div class="hero-art"  aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div><div class="bolt">ϟ</div></div>
-      <footer><span>3–12 SPIELER</span><span>30–120 MINUTEN</span><span>TV + SMARTPHONES</span></footer></div>`;
+      <footer><span>SOLO ODER 3–12 SPIELER</span><span>30–120 MINUTEN</span><span>TV + SMARTPHONES</span></footer></div>`;
   }
   private historyView() {
     try {
@@ -708,9 +725,14 @@ class Sixpack extends LitElement {
     } catch { return nothing; }
   }
   private header() {
-    return html`<header><a class="brand" href="./">SIX<span>PACK</span><em>.</em></a><span class="status"><i class=${this.connected?'online':''}></i>${this.screen==='sim'?'SIMULATOR':this.connected?this.code:'VERBINDET …'}</span></header>`;
+    return html`<header><a class="brand" href="./">SIX<span>PACK</span><em>.</em></a><span class="status"><i class=${this.connected?'online':''}></i>${this.soloDevice?'SOLO':this.screen==='sim'?'SIMULATOR':this.connected?this.code:'VERBINDET …'}</span></header>`;
   }
   private settingsForm() {
+    if (this.state.players.length===1) return html`<div class="setup">
+      <button class="primary" ?disabled=${!this.state.available.length} @click=${()=>{
+        this.unlock();this.send('start',{mode:'solo',duration:120});
+      }}>Solo starten <span>→</span></button>
+    </div>`;
     const s=this.settings;
     const musicReady=this.state.available.includes('music-line');
     const clipsReady=this.state.available.some(game=>game.startsWith('clip-'));
@@ -943,7 +965,7 @@ class Sixpack extends LitElement {
     </main>`;
     return html`<main class="stage ${this.bots ? 'sim-stage' : ''}">${this.header()}
     ${s.phase==='lobby' ? html`<div class="lobby">
-      <section><span class="kicker"><i></i> DIE SHOW BEGINNT GLEICH</span><h1>Rein in<br> die <em>Runde.</em></h1><p>${this.bots?'Starte die Show mit sechs Bots.':'Scanne den QR-Code mit deinem Smartphone.'}</p><div class="roster">${s.players.map(p=>this.badge(p))}</div><p class="muted">${s.players.length} von 12 Plätzen · mindestens 3 Spieler</p>
+      <section><span class="kicker"><i></i> DIE SHOW BEGINNT GLEICH</span><h1>Rein in<br> die <em>Runde.</em></h1><p>${this.bots?'Starte die Show mit sechs Bots.':'Scanne den QR-Code mit deinem Smartphone.'}</p><div class="roster">${s.players.map(p=>this.badge(p))}</div><p class="muted">${s.players.length===1 ? '1 von 12 Plätzen · Solo am Handy starten' : s.players.length+' von 12 Plätzen · mindestens 3 Spieler'}</p>
         ${this.bots ? this.settingsForm() : html`<p class="muted">${s.lead?'Die Spielleitung startet die Show am Smartphone.':'Die erste Person übernimmt die Spielleitung.'}</p>`}
         ${this.message ? html`<p role="status">${this.message}</p>`:nothing}
       </section><aside class="join-panel">${this.qr?html`<img width="220" height="220" alt="QR-Code zum Beitreten" src=${this.qr}>`:nothing}
@@ -1031,9 +1053,12 @@ class Sixpack extends LitElement {
     if (!p) return html`<main class="phone">${this.header()}${this.profile()}</main>`;
     return html`<main class="phone">${this.header()}<div class="playerline">${this.badge(p,true)}${lead?html`<span class="kicker">SPIELLEITUNG</span>`:nothing}</div>
     ${!this.connected?html`<p role="status">Verbindung unterbrochen. Der Raum wird erneut verbunden.</p>`:nothing}
-    ${s.phase==='lobby' ? html`<h1>In der Runde.</h1><p>${s.players.length} von 12 Plätzen besetzt.</p><div class="roster">${s.players.map(p=>this.badge(p))}</div>
-    ${this.mobileHost ? html`<p class="muted">Lass dieses Handy während der Show offen. Bei Filmrunden schaut die Gruppe auf dieses Display.</p>${this.hostInvite()}${this.musicSettings()}${this.filmSettings()}`:nothing}${lead?this.settingsForm():html`<p>Die Spielleitung startet gleich.</p>`}${this.personalForm()}`:
-    s.phase==='final' ? html`${this.mobileHost ? this.podium() : html`<h1>Show vorbei!</h1>`}<p>Du hast ${p.points} Punkte gesammelt.</p>${p.favorite ? html`<p>Deine Stimme ist gespeichert.</p>` : html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.send('favorite',{value:new FormData(e.target as HTMLFormElement).get('favorite')});}}><label>Lieblingsspiel <select name="favorite">${s.available.map(g=>html`<option value=${g}>${games[g]?.[0]}</option>`)}</select></label><button>Abstimmen</button></form>`}${lead?html`<button @click=${()=>this.send('replay')}>Neue Show</button>`:nothing}`:
+    ${s.phase==='lobby' ? html`<h1>${this.soloDevice?'Solo spielen':'In der Runde.'}</h1>
+    <p>${this.soloDevice?'Rate Songs und Filme. Je früher du sie erkennst, desto mehr Punkte bekommst du.':s.players.length+' von 12 Plätzen besetzt.'}</p><div class="roster">${s.players.map(p=>this.badge(p))}</div>
+    ${this.mobileHost ? html`
+      ${this.soloDevice ? nothing : html`<p class="muted">Lass dieses Handy während der Show offen. Bei Filmrunden schaut die Gruppe auf dieses Display.</p>${this.hostInvite()}`}
+      ${this.musicSettings()}${this.filmSettings()}`:nothing}${lead?this.settingsForm():html`<p>Die Spielleitung startet gleich.</p>`}${this.soloDevice?nothing:this.personalForm()}`:
+    s.phase==='final' ? html`${s.mode==='solo'?html`<h1>Solo beendet.</h1>`:this.mobileHost ? this.podium() : html`<h1>Show vorbei!</h1>`}<p>Du hast ${p.points} Punkte gesammelt.</p>${s.mode==='solo'?nothing:p.favorite ? html`<p>Deine Stimme ist gespeichert.</p>` : html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.send('favorite',{value:new FormData(e.target as HTMLFormElement).get('favorite')});}}><label>Lieblingsspiel <select name="favorite">${s.available.map(g=>html`<option value=${g}>${games[g]?.[0]}</option>`)}</select></label><button>Abstimmen</button></form>`}${lead?html`<button @click=${()=>this.send('replay')}>Neue Show</button>`:nothing}`:
     html`<div class="roundhead"><span class="kicker">RUNDE ${s.round} · ${games[c?.game||'']?.[0]}</span><b class="timer">${Math.max(0,Math.ceil((s.until-Date.now())/1000))}</b></div>
     ${s.phase==='ready'?html`<h1>Mach dich bereit.</h1><p>${games[c?.game||'']?.[2]}</p>`:
     s.phase==='reveal'?html`<h1>${s.reveal?.answer || 'Ausgewertet'}</h1><p>${s.reveal?.explanation}</p>${this.mediaSearchLinks()}<p>${s.reveal?.awards[this.playerId] || 0} Punkte in dieser Runde</p>
@@ -1044,7 +1069,9 @@ class Sixpack extends LitElement {
     ${this.mobileHost && c?.game==='image' ? this.pixelDisplay() : nothing}
     ${!this.mobileHost && s.hostOnPhone && (c?.game==='image' || (c?.game==='clip-film' && !s.clipHints)) ? html`<p class="muted">Schaut auf das Gastgeber-Handy.</p>` : nothing}
     ${this.mobileHost && (this.clipError || (c?.game.startsWith('music-') && this.musicLog)) ? html`<p role="status">${this.clipError || this.musicLog}</p>` : nothing}
-    ${lead && c?.game.startsWith('clip-') ? html`<button @click=${()=>this.send('skip-clip')}>${s.clipHints?'Rätsel auflösen':'Ausschnitt auflösen'}</button>` : nothing}
+    ${lead && c?.game.startsWith('clip-') ? s.mode==='solo'
+      ? html`<button @click=${()=>this.send('next-solo-clue',{stage:s.clipStage})}>${s.clipStage===clipSteps.length-1?'Auflösen':s.clipHints?'Nächster Hinweis':'Nächster Ausschnitt'}</button>`
+      : html`<button @click=${()=>this.send('skip-clip')}>${s.clipHints?'Rätsel auflösen':'Ausschnitt auflösen'}</button>` : nothing}
     ${this.privateWord?html`<aside class="secret"><span class="kicker">NUR FÜR DICH</span><strong>${this.privateWord}</strong></aside>`:nothing}
     ${s.submitted.includes(this.playerId)?html`<p class="done">✓ Eingabe gespeichert</p>`:this.inputView(input)}
     ${lead && s.replayClip && c?.game==='music-line' ? html`<button @click=${()=>this.send('repeat-clip')}>Song noch einmal abspielen</button>` : nothing}
