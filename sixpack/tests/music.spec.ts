@@ -182,5 +182,5 @@ test('Partyshow opens with local audio and film, with longer clues paying fewer 
   await phones[0].getByRole('button',{name:'Ausschnitt auflösen'}).click();
   await expect(tv.getByRole('heading',{name:'clip-test'})).toBeVisible();
   await phones[0].getByRole('button',{name:'Nächste Runde'}).click();
-  await expect(tv.getByText('SIEGEREHRUNG',{exact:true})).toBeVisible();
+  await expect(tv.locator('.roundhead')).toContainText('RUNDE 03 · Wer würde am ehesten?');
 });
