@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from 'lit';
 import QRCode from 'qrcode';
-import { avatars, colors, games, runtimeCards, tally, timelineSlots, type Card, type Entry, type GameState, type Player } from './engine';
+import { avatars, colors, games, isPlayableCard, runtimeCards, tally, timelineSlots, type Card, type Entry, type GameState, type Player } from './engine';
 import { demo } from './demo';
 import { activateTv, connect, fetchCatalog } from './transport';
 import { clipResult, clipSteps, type ClipGuess } from './clips';
@@ -197,7 +197,7 @@ class Sixpack extends LitElement {
     } catch { this.message='Fragenkatalog nicht erreichbar. Die App versucht es erneut.'; this.requestUpdate(); }
   }
   private refreshAvailable() {
-    this.state.available = [...new Set([...this.catalog,...this.partyCards,...runtimeCards()].map(c=>c.game).filter(game=>game!=='funny'))];
+    this.state.available = [...new Set([...this.catalog,...this.partyCards,...runtimeCards()].filter(isPlayableCard).map(c=>c.game))];
     const tracks = this.music?.remainingTracks.filter(track =>
       !this.musicCategory || matchesMusicCategory(track, this.musicCategory)) ?? [];
     const years = new Set(tracks.flatMap(track => track.year === undefined ? [] : [track.year]));
@@ -368,7 +368,7 @@ class Sixpack extends LitElement {
   private next(preferred?: string) {
     const s=this.state;
     const cards=[...this.catalog,...this.partyCards,...runtimeCards(s.round)];
-    const eligible = cards.filter(c=>games[c.game] && c.game!=='funny' && (!c.adult || s.mode==='adult'));
+    const eligible = cards.filter(c=>games[c.game] && isPlayableCard(c) && (!c.adult || s.mode==='adult'));
     const musicModes=s.available.filter(x=>x.startsWith('music-'));
     const partyMode=['mix','adult','family'].includes(s.mode);
     const partyRounds=[

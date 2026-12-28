@@ -17,6 +17,10 @@ export interface Card {
   image?: string;
   ink?: string;
 }
+export function isPlayableCard(card: Card): boolean {
+  return card.game !== 'funny' && (card.game !== 'charades' || /^\p{L}+$/u.test(card.prompt));
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -53,7 +57,7 @@ export const games: Record<string, [string, Input, string]> = {
   stroop: ['Farbe schlägt Wort', 'choice', 'Wählt die Schriftfarbe. Der Wortlaut soll euch ablenken.'],
   memory: ['Zahlen im Kopf', 'memory', 'Merkt euch die Ziffernfolge. Sie verschwindet nach vier Sekunden.'],
   draw: ['Zeichnen & Raten', 'stage', 'Eine Person zeichnet auf Papier. Alle anderen raten laut.'],
-  charades: ['Pantomime', 'stage', 'Eine Person spielt den Begriff stumm vor. Alle anderen raten laut.'],
+  charades: ['Pantomime', 'stage', 'Eine Person stellt ein einzelnes Wort stumm dar. Alle anderen raten laut.'],
   taboo: ['Sag das bloß nicht', 'stage', 'Erklärt den Begriff ohne die verbotenen Wörter. Die anderen raten laut.'],
   mission: ['Geheime Mission', 'stage', 'Die ausgewählte Person liest ihren Auftrag leise und versucht, ihn unauffällig auszuführen.'],
   risk: ['Alles auf Risiko', 'choice', 'Wählt euren Einsatz. Bei einer richtigen Antwort bekommt ihr ihn doppelt gutgeschrieben.'],

@@ -101,7 +101,13 @@ def party():
 
 def terms():
     for game, term, *extra in source("terms.tsv"):
-        yield card(game, term, **({"options": extra[0].split("|")} if extra else {}))
+        if game == "charades":
+            if not term.isalpha() or len(extra) > 1:
+                raise ValueError(f"Pantomime braucht ein einzelnes Wort: {term}")
+            # An optional editorial identity keeps the ID stable when a prompt is revised.
+            yield card(game, term, identity=extra[0] if extra else None)
+        else:
+            yield card(game, term, **({"options": extra[0].split("|")} if extra else {}))
 
 
 def images():

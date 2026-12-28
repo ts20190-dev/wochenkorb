@@ -182,7 +182,7 @@ test('TV and six phones join, reload, score and keep private prompts out of comm
   await expect(lead.getByRole('heading', { name: 'Mach dich bereit.' })).toBeVisible();
   await tv.clock.fastForward(3800);
   const privatePrompt=await tv.locator('sixpack-app').evaluate(element=>(element as Element & { current: {prompt:string} }).current.prompt);
-  expect(privatePrompt.length).toBeGreaterThan(0);
+  expect(privatePrompt).toMatch(/^\p{L}+$/u);
   await expect(phones[1].locator('.secret')).toContainText(privatePrompt);
   await expect(tv.getByText(privatePrompt,{exact:true})).toHaveCount(0);
   for (const [index, phone] of phones.entries()) {

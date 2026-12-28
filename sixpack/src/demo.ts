@@ -12,7 +12,7 @@ export const demo: Card[] = [
   {id:'q10',game:'majority',prompt:'Welchen Gegenstand rettet ihr aus einer sinkenden WG-Küche?',options:['Beste Pfanne','Kaffeemaschine','Lieblingstasse','Gewürzregal']},
   {id:'q11',game:'dilemma',prompt:'Welche Superkraft wählt ihr?',options:['Immer fünf Minuten zurückspulen','Jede Sprache verstehen']},
   {id:'q12',game:'funny',prompt:'Was steht auf dem Warnschild für euren heutigen Abend?'},
-  {id:'q13',game:'charades',prompt:'Ein Pinguin auf Rollschuhen'},
+  {id:'q13',game:'charades',prompt:'Pinguin'},
   {id:'q14',game:'draw',prompt:'Eine Schnecke im Fitnessstudio'},
   {id:'q15',game:'taboo',prompt:'Kühlschrank',options:['kalt','Küche','Essen']},
   {id:'q16',game:'risk',prompt:'Wie viele Planeten hat das Sonnensystem?',options:['Sieben','Acht','Neun'],answer:1},
@@ -35,6 +35,6 @@ export const demo: Card[] = [
   {"id":"party-night-032","game":"dilemma","prompt":"Was ist beim gemeinsamen Urlaub der schlimmere Satz?","options":["„Ich hab uns für 6:10 Uhr eingebucht.“","„Wieso? Ihr habt alle ein Durchgangszimmer.“"]},
   {"id":"party-night-035","game":"dilemma","prompt":"Die Bahn entschädigt dich für zwei Stunden Verspätung. Was nimmst du?","options":["Einen Gutschein über 40 Euro","Das Recht, die nächste Durchsage selbst zu sprechen"]},
   {"id":"party-night-039","game":"majority","prompt":"Was räumen wirklich alle erst weg, wenn Besuch schon geklingelt hat?","options":["Wäsche auf dem Stuhl","Offene Post","Leere Gläser","Schuhe im Flur"]},
-  {"id":"party-night-044","game":"charades","prompt":"Du versuchst im ICE, einen Mantel aus der Gepäckablage zu befreien, ohne den schlafenden Fremden darunter zu wecken."},
-  {"id":"party-night-045","game":"charades","prompt":"Du willst beim Buffet bescheiden wirken. Hinter dir steht aber jemand, der auf das letzte Stück Torte wartet."},
+  {"id":"party-night-044","game":"charades","prompt":"Schlafwandeln"},
+  {"id":"party-night-045","game":"charades","prompt":"Seiltänzer"},
 ];
