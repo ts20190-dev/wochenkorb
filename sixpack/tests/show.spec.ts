@@ -84,6 +84,7 @@ test('step-by-step simulator keeps the question visible while reading and after 
   await page.clock.fastForward(90000);
   await expect(question).toHaveText(prompt);
   await expect(page.locator('.media-hints li')).toHaveCount(1);
+  await expect(page.getByRole('link',{name:'Auf YouTube suchen'})).toHaveCount(0);
   for (let hints=2; hints<=4; hints++) {
     await page.getByRole('button',{name:'Bots antworten lassen'}).click();
     await expect(page.locator('.media-hints li')).toHaveCount(hints);
@@ -95,6 +96,14 @@ test('step-by-step simulator keeps the question visible while reading and after 
   await expect(page.getByText('AUFLÖSUNG',{exact:true})).toBeVisible();
   await expect(page.locator('.sim-prompt')).toHaveText(prompt);
   await expect(page.locator('.sim-prompt')).toBeInViewport();
+  const {state: revealed}=await readState(page);
+  const link=page.getByRole('link',{name:'Auf YouTube suchen'});
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('target','_blank');
+  const youtube=new URL((await link.getAttribute('href'))!);
+  expect(youtube.origin).toBe('https://www.youtube.com');
+  expect(youtube.searchParams.get('search_query')).toContain(revealed.reveal?.answer);
+
   await page.clock.fastForward(20000);
   await expect(page.locator('.sim-prompt')).toHaveText(prompt);
   await page.getByRole('button',{name:'Weiter',exact:true}).click();

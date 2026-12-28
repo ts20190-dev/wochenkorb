@@ -14,3 +14,5 @@ canvas.pixel{width:clamp(112px,20vw,224px);height:auto;image-rendering:pixelated
 .host-invite .join-panel{margin:.65rem 0 1rem;padding:14px}.host-invite .join-panel img{width:min(185px,72vw)}.host-invite .join-panel strong{font-size:1.15rem}.phone .film-frame{height:auto;width:100%;margin:.65rem 0}.phone .tv-tools{margin:12px 0}
 .sim-prompt{margin:0 0 1.1rem;padding:.7rem 1rem;background:#231a34;border-inline-start:3px solid var(--pink);border-radius:8px;color:var(--ink)}.sim-stage .question>button.primary{margin:.4rem 0 1rem}
 .media-hints{list-style:decimal inside;padding:0;display:grid;gap:8px;margin:.9rem 0 1.2rem}.media-hints li{background:#251a35;border:1px solid var(--line);border-radius:11px;padding:.65rem .85rem;color:var(--ink)}.media-hints li:last-child{border-color:var(--pink)}.question .media-hints{font-size:clamp(1rem,2vw,1.35rem)}
+
+.media-search-links{display:flex;flex-wrap:wrap;gap:8px;margin:.75rem 0 1rem}.media-search-links a{min-height:44px;font-size:.9rem}.media-search-links span{margin-left:.5rem}

@@ -93,7 +93,7 @@ export interface GameState {
   actor?: string;
   submitted: string[];
   choices: string[];
-  reveal?: { answer: string; explanation: string; awards: Record<string, number>; responses: Record<string, string> };
+  reveal?: { answer: string; explanation: string; awards: Record<string, number>; responses: Record<string, string>; mediaSearchTerms?: string[] };
   available: string[];
 }
 export const avatars = ['🪩', '🦊', '🤖', '🐸', '👾', '🦄', '🐙', '🦥', '🐯', '🐲', '😎', '👻'];

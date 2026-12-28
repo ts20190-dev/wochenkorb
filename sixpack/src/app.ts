@@ -536,6 +536,21 @@ class Sixpack extends LitElement {
     this.publish(); this.state.players.forEach(p=>this.sendWord(p.id));
     if (this.current.game.startsWith('music-')) this.playTracks(this.current);
   }
+  private mediaSearchTerms(card: Card): string[] | undefined {
+    if (card.game==='clip-film' && typeof card.answer==='string') {
+      return [[card.answer,card.explanation,'offizieller Trailer'].filter(Boolean).join(' ')];
+    }
+    if (card.game==='clip-song' && typeof card.answer==='string') {
+      return [[card.answer,card.explanation,'offizielles Musikvideo'].filter(Boolean).join(' ')];
+    }
+    if (card.track) return [[card.track.title,card.track.artist,'offizielles Musikvideo'].filter(Boolean).join(' ')];
+    if (card.game.startsWith('music-')) {
+      return this.trackIds.flatMap(id=>{
+        const track=this.music?.tracks.find(item=>item.id===id);
+        return track ? [[track.title,track.artist,'offizielles Musikvideo'].filter(Boolean).join(' ')] : [];
+      });
+    }
+  }
   private resolve(judge?: string) {
     const c=this.current;
     if (!c) return;
@@ -597,7 +612,7 @@ class Sixpack extends LitElement {
       : c.game==='reflex' ? 'Der schnellste gültige Start gewinnt.'
       : c.game==='estimate' || c.game==='music-year' ? String(c.answer)
       : c.options && typeof c.answer==='number' ? c.options[c.answer] : c.answer===undefined ? '' : String(c.answer);
-    s.reveal={answer,explanation:c.track?.artist || c.explanation || (finale && !clip?'Finalrunde mit doppelten Punkten.':''),awards,responses:clipResults ? Object.fromEntries(clipResults.map(([id,result])=>[id,result.text])) : Object.fromEntries(Object.entries(this.entries).map(([id,e])=>[id,s.phase==='vote' ? s.choices[Number(e.value)] : c.options?.[Number(e.value)] ?? s.players.find(p=>p.id===e.value)?.name ?? e.value]))};
+    s.reveal={answer,mediaSearchTerms:this.mediaSearchTerms(c),explanation:c.track?.artist || c.explanation || (finale && !clip?'Finalrunde mit doppelten Punkten.':''),awards,responses:clipResults ? Object.fromEntries(clipResults.map(([id,result])=>[id,result.text])) : Object.fromEntries(Object.entries(this.entries).map(([id,e])=>[id,s.phase==='vote' ? s.choices[Number(e.value)] : c.options?.[Number(e.value)] ?? s.players.find(p=>p.id===e.value)?.name ?? e.value]))};
     s.phase='reveal';s.until=Date.now()+(c.game==='dilemma' ? 23000 : 12000); this.sound?.effect('reveal'); this.publish();
   }
   private finish() {
@@ -854,6 +869,20 @@ class Sixpack extends LitElement {
       `)}
     </div>`;
   }
+  private mediaSearchLinks() {
+    const terms=this.state.reveal?.mediaSearchTerms;
+    if (!terms?.length) return nothing;
+    return html`<div class="media-search-links">
+      ${terms.map((term,index)=>{
+        const link=new URL('https://www.youtube.com/results');
+        link.searchParams.set('search_query',term);
+        return html`<a class="secondary" href=${link.href} target="_blank" rel="noopener noreferrer"
+          aria-label=${terms.length===1 ? 'Auf YouTube suchen' : 'Titel '+(index+1)+' auf YouTube suchen'}>
+          ${terms.length===1 ? 'Auf YouTube suchen' : 'Titel '+(index+1)+' auf YouTube suchen'} <span aria-hidden="true">↗</span>
+        </a>`;
+      })}
+    </div>`;
+  }
   private filmFrame() {
     return html`<div class="film-frame"><video class="film-clip" hidden muted playsinline aria-label="Filmausschnitt"></video><span>FILMAUSSCHNITT</span></div>`;
   }
@@ -925,7 +954,7 @@ class Sixpack extends LitElement {
     ` : s.phase==='final' ? this.podium() : html`
     <section class="question"><div class="roundhead"><span class="kicker">RUNDE ${String(s.round).padStart(2,'0')} · ${games[c?.game || '']?.[0]}</span>${this.stepByStep && s.phase!=='ready' ? html`<span class="status">MANUELL</span>` : html`<b class="timer" aria-label="Sekunden verbleibend">${remaining}</b>`}</div>
     ${s.phase==='ready' ? html`<h1>${games[c?.game || '']?.[0]}</h1><p>${games[c?.game || '']?.[2]}</p>` :
-      s.phase==='reveal' ? html`${this.bots && c && input!=='stage' && c.game!=='undercover' ? html`<p class="sim-prompt">${c.prompt}</p>`:nothing}<span class="kicker">AUFLÖSUNG</span><h1>${s.reveal?.answer || 'Eure Ergebnisse'}</h1><p>${s.reveal?.explanation}</p><div class="options">${s.players.filter(p=>s.reveal?.responses[p.id] || s.reveal?.awards[p.id]).map(p=>html`<div><b>${p.avatar} ${p.name}</b> ${s.reveal?.responses[p.id]} <strong>${s.reveal?.awards[p.id] ? (s.reveal.awards[p.id]>0?'+':'')+s.reveal.awards[p.id]:''}</strong></div>`)}</div>` :
+      s.phase==='reveal' ? html`${this.bots && c && input!=='stage' && c.game!=='undercover' ? html`<p class="sim-prompt">${c.prompt}</p>`:nothing}<span class="kicker">AUFLÖSUNG</span><h1>${s.reveal?.answer || 'Eure Ergebnisse'}</h1><p>${s.reveal?.explanation}</p>${this.mediaSearchLinks()}<div class="options">${s.players.filter(p=>s.reveal?.responses[p.id] || s.reveal?.awards[p.id]).map(p=>html`<div><b>${p.avatar} ${p.name}</b> ${s.reveal?.responses[p.id]} <strong>${s.reveal?.awards[p.id] ? (s.reveal.awards[p.id]>0?'+':'')+s.reveal.awards[p.id]:''}</strong></div>`)}</div>` :
       html`<h1 style=${c?.game==='stroop'?'color:'+c.ink:''}>${s.phase==='vote'?'Stimmt jetzt ab':input==='reflex'?(Date.now()>=s.starts?'LOS!':'Warten …'):input==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':c?.prompt}</h1>
       ${this.clipProgress()}
       ${c?.game==='clip-film' && !s.clipHints ? this.filmFrame():nothing}
@@ -1007,7 +1036,7 @@ class Sixpack extends LitElement {
     s.phase==='final' ? html`${this.mobileHost ? this.podium() : html`<h1>Show vorbei!</h1>`}<p>Du hast ${p.points} Punkte gesammelt.</p>${p.favorite ? html`<p>Deine Stimme ist gespeichert.</p>` : html`<form @submit=${(e:SubmitEvent)=>{e.preventDefault();this.send('favorite',{value:new FormData(e.target as HTMLFormElement).get('favorite')});}}><label>Lieblingsspiel <select name="favorite">${s.available.map(g=>html`<option value=${g}>${games[g]?.[0]}</option>`)}</select></label><button>Abstimmen</button></form>`}${lead?html`<button @click=${()=>this.send('replay')}>Neue Show</button>`:nothing}`:
     html`<div class="roundhead"><span class="kicker">RUNDE ${s.round} · ${games[c?.game||'']?.[0]}</span><b class="timer">${Math.max(0,Math.ceil((s.until-Date.now())/1000))}</b></div>
     ${s.phase==='ready'?html`<h1>Mach dich bereit.</h1><p>${games[c?.game||'']?.[2]}</p>`:
-    s.phase==='reveal'?html`<h1>${s.reveal?.answer || 'Ausgewertet'}</h1><p>${s.reveal?.explanation}</p><p>${s.reveal?.awards[this.playerId] || 0} Punkte in dieser Runde</p>
+    s.phase==='reveal'?html`<h1>${s.reveal?.answer || 'Ausgewertet'}</h1><p>${s.reveal?.explanation}</p>${this.mediaSearchLinks()}<p>${s.reveal?.awards[this.playerId] || 0} Punkte in dieser Runde</p>
       ${lead?html`<div class="setup">${s.mode==='free'?this.gamePicker('next'):html`<button class="primary" @click=${()=>this.send('next')}>Nächste Runde</button>`}<button @click=${()=>this.send('finish')}>Show beenden</button></div>`:nothing}`:
     html`<h1 style=${c?.game==='stroop'?'color:'+c.ink:''}>${s.phase==='vote'?'Deine Stimme':input==='reflex'?(Date.now()>=s.starts?'LOS!':'Warten …'):input==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':c?.prompt}</h1>
     ${this.clipProgress()}

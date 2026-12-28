@@ -32,6 +32,8 @@ Lade eigene Songs unter **Ton und eigene Musik** und Videos unter **Eigene Filme
 
 Die Spielleitung startet **Clip-Duell · Musik & Film** am Handy. Wenn beide Dateitypen vorhanden sind, wechseln sich Musik und Filme ab. Pro Titel kommen vier Hinweise von derselben Stelle mit 1, 2, 4 und 8 Sekunden. Jede Person kann pro Stufe einen Titel tippen. Der früheste richtige Tipp zählt 400, 300, 200 oder 100 Punkte. Die Auflösung erscheint nach dem letzten Hinweis. Die Dateien werden lokal im TV-Browser abgespielt.
 
+Bei der Auflösung führt **Auf YouTube suchen** separat zur Suche nach dem Song oder Filmtrailer. Eigene Dateien werden lokal im Spiel abgespielt.
+
 ## Simulator
 
 Unter **Simulator starten** kannst du mit sechs Bots testen. Im Standardmodus **Schritt für Schritt** bleibt jede Frage stehen, bis du **Bots antworten lassen** antippst. In der Auflösung bleibt die Frage sichtbar und **Weiter** startet die nächste Runde. Über **Simulation → Automatisch** spielt die Runde von selbst.
