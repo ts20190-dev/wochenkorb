@@ -754,7 +754,7 @@ class Sixpack extends LitElement {
         Ton und Moderation aktivieren
       </button>
       <p class="muted">Für die Zeitspur brauchst du mindestens zwei eigene Audiodateien mit Erscheinungsjahr. Fehlende Jahre kannst du unten ergänzen.</p>
-      <label>Audiodateien auf diesem TV auswählen
+      <label>${this.mobileHost?'Audiodateien auf diesem Handy auswählen':'Audiodateien auf diesem TV auswählen'}
         <input type="file" accept="audio/*,.mp3,.ogg,.flac,.m4a,.wav" multiple
           @click=${() => this.unlock()} @change=${(event: Event) => this.importMusic(event)}>
       </label>
@@ -890,7 +890,7 @@ class Sixpack extends LitElement {
     </main>`;
     return html`<main class="stage ${this.bots ? 'sim-stage' : ''}">${this.header()}
     ${s.phase==='lobby' ? html`<div class="lobby">
-      <section><span class="kicker"><i></i> DIE SHOW BEGINNT GLEICH</span><h1>Rein in<br> die <em>Runde.</em></h1><p>Scanne den QR-Code mit deinem Smartphone.</p><div class="roster">${s.players.map(p=>this.badge(p))}</div><p class="muted">${s.players.length} von 12 Plätzen · mindestens 3 Spieler</p>
+      <section><span class="kicker"><i></i> DIE SHOW BEGINNT GLEICH</span><h1>Rein in<br> die <em>Runde.</em></h1><p>${this.bots?'Starte die Show mit sechs Bots.':'Scanne den QR-Code mit deinem Smartphone.'}</p><div class="roster">${s.players.map(p=>this.badge(p))}</div><p class="muted">${s.players.length} von 12 Plätzen · mindestens 3 Spieler</p>
         ${this.bots ? this.settingsForm() : html`<p class="muted">${s.lead?'Die Spielleitung startet die Show am Smartphone.':'Die erste Person übernimmt die Spielleitung.'}</p>`}
         ${this.message ? html`<p role="status">${this.message}</p>`:nothing}
       </section><aside class="join-panel">${this.qr?html`<img width="220" height="220" alt="QR-Code zum Beitreten" src=${this.qr}>`:nothing}
@@ -916,7 +916,7 @@ class Sixpack extends LitElement {
     ${this.stepByStep && (s.phase==='play' || s.phase==='vote') ? html`<button class="primary" @click=${()=>this.advanceSimulation()}>${s.phase==='vote'?'Bots abstimmen lassen':'Bots antworten lassen'}</button>`:nothing}
     ${this.bots && s.phase==='reveal' ? html`<div class="actions">${s.mode==='free'?this.gamePicker('next'):html`<button @click=${()=>this.send('next')}>Weiter</button>`}<button @click=${()=>this.send('finish')}>Finale anzeigen</button></div>`:nothing}
     </section>`}
-    ${this.bots ? html`<details class="sim-phones" open><summary>Sechs Smartphone-Ansichten · Bots</summary><div class="phone-grid">${s.players.map(p=>html`<div class="mini-phone">${this.badge(p,true)}<strong>${s.phase==='lobby'?'Im Raum':s.phase==='ready'?'Bereit':s.phase==='final'?'Show beendet':s.submitted.includes(p.id)?'Antwort gespeichert':games[s.card?.game||'']?.[0]}</strong><small>${s.lead===p.id?'Spielleitung':'Spieler'}${s.phase==='play'?' · '+remaining+' s':''}</small>
+    ${this.bots ? html`<details class="sim-phones" open><summary>Sechs Smartphone-Ansichten · Bots</summary><div class="phone-grid">${s.players.map(p=>html`<div class="mini-phone">${this.badge(p,true)}<strong>${s.phase==='lobby'?'Im Raum':s.phase==='ready'?'Bereit':s.phase==='final'?'Show beendet':s.submitted.includes(p.id)?'Antwort gespeichert':games[s.card?.game||'']?.[0]}</strong><small>${s.lead===p.id?'Spielleitung':'Spieler'}${s.phase==='play'&&!this.stepByStep?' · '+remaining+' s':''}</small>
       ${s.phase==='play'&&!s.submitted.includes(p.id) ? html`<small>${s.card?.game==='memory'&&Date.now()-s.starts>4000?'Ziffernfolge eingeben':s.card?.prompt}</small>
       ${s.card?.options?.map(opt=>html`<span class="mini-option">${opt}</span>`) || nothing}`:nothing}
       ${s.phase==='reveal'?html`<small>${s.reveal?.awards[p.id]||0} Punkte in dieser Runde</small>`:nothing}</div>`)}</div></details>`:nothing}
@@ -960,7 +960,7 @@ class Sixpack extends LitElement {
       <fieldset><legend>Avatar</legend><div class="chips">${avatars.map(a=>html`<button type="button" aria-pressed=${String(this.avatar===a)} @click=${()=>{this.avatar=a;this.requestUpdate();}}>${a}</button>`)}</div></fieldset>
       <fieldset><legend>Farbe</legend><div class="chips">${colors.map((c,i)=>html`<button type="button" class="swatch" aria-label=${['Rosa','Lila','Mint','Gelb','Blau','Koralle'][i]} aria-pressed=${String(this.color===c)} style="--swatch:${c}" @click=${()=>{this.color=c;this.requestUpdate();}}></button>`)}</div></fieldset>
       <button class="primary">${this.mobileHost?'Runde vorbereiten':'Raum beitreten'} <span>→</span></button>
-      <p role="status">${this.message || (this.wantsJoin?'Warte auf den Fernseher …':'')}</p></form>`;
+      <p role="status">${this.message || (this.wantsJoin?'Warte auf die Verbindung zum Raum …':'')}</p></form>`;
   }
   private personalForm() {
     return html`<details class="personal"><summary>Persönliche Runden vorbereiten</summary>
