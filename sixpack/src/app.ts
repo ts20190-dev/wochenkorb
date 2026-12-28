@@ -410,8 +410,8 @@ class Sixpack extends LitElement {
     this.current=card; this.used.add(card.id);
     this.entries={}; this.firstEntries={};this.voteAuthors=[];s.submitted=[];s.choices=[];
     this.clipGuesses={};this.clipError='';s.clipStage=undefined;
+    if (this.mobileHost || this.bots) window.scrollTo(0,0);
     if (this.mobileHost) {
-      window.scrollTo(0,0);
       this.selected=[];this.boost=false;this.stake=25;this.stopAt=0;this.ownBallot=-1;this.privateWord='';
     }
     const {answer: _answer,accepted: _accepted,track: _track,clip: _clip,explanation: _explanation,image: _image,...publicCard}=card;
@@ -614,6 +614,7 @@ class Sixpack extends LitElement {
   private advanceSimulation() {
     const {phase,clipStage}=this.state;
     if (!this.stepByStep || (phase!=='play' && phase!=='vote')) return;
+    window.scrollTo(0,0);
     this.botTick(true);
     if (this.state.phase!==phase) return;
     if (phase==='play' && this.current?.clip && clipStage!==undefined && clipStage<clipSteps.length-1) {

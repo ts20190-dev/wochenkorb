@@ -69,6 +69,7 @@ test('six bots play a complete two-hour show', async ({ page }, testInfo) => {
 });
 
 test('step-by-step simulator keeps the question visible while reading and after reveal', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
   await page.clock.install();
   await page.goto('/?simulate=1');
   await expect(page.getByLabel('Simulation')).toHaveValue('step');
@@ -83,6 +84,7 @@ test('step-by-step simulator keeps the question visible while reading and after 
   await page.getByRole('button',{name:'Bots antworten lassen'}).click();
   await expect(page.getByText('AUFLÖSUNG',{exact:true})).toBeVisible();
   await expect(page.locator('.sim-prompt')).toHaveText(prompt);
+  await expect(page.locator('.sim-prompt')).toBeInViewport();
   await page.clock.fastForward(20000);
   await expect(page.locator('.sim-prompt')).toHaveText(prompt);
   await page.getByRole('button',{name:'Weiter',exact:true}).click();
